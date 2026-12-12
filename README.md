@@ -4,13 +4,13 @@
 
 <h1 align="center">Codex Remote</h1>
 
-在 Android 上使用官方 Codex 与 Claude Code VS Code 插件。**直接运行官方 `extension.js` 并加载官方聊天界面，不重写会话、模型选择、审批或多端协调逻辑。**
+在 Android 上使用 Codex、Claude Code 和 Google Antigravity 的官方 VS Code 插件。**直接运行官方 `extension.js` 并加载官方聊天界面，不重写会话、模型选择、审批或多端协调逻辑。**
 
 **拥有与官方几乎完全一致的丝滑使用体验，包括使用中转、可选模型配置、审批等等功能；甚至可以与 Vscode 一起协作、实时同步消息和状态**
 
 **特性：窗口化管理、多远程主机、单主机多开窗口，无需重连快速切换窗口，手机退出后任务驻留**
 
-VS Code 插件本身由扩展宿主中的 `extension.js` 与 WebView 前端两部分组成，二者仅通过消息通信。Codex Remote 在服务器上提供实现 VS Code API 的扩展宿主并加载官方 `extension.js`，手机端 WebView 加载同一插件包中的官方前端，项目本身只负责宿主、连接与传输。插件文件保持原样，官方更新后更换插件版本即可同步界面与功能。
+Codex Remote 在服务器上提供实现 VS Code API 的扩展宿主并加载官方 `extension.js`，手机端 WebView 显示官方前端。Codex 和 Claude Code 的页面来自插件包，Antigravity 的聊天页由插件启动的 `agy` 提供，通过现有 Gateway 连接转发，无需额外开放端口。官方插件文件保持原样。
 
 <p align="center">
   <a href="https://github.com/chensunlai/codex-remote/releases/latest/download/codex-remote-android.apk"><strong>下载 Android APK</strong></a> ·
@@ -48,7 +48,7 @@ VS Code 插件本身由扩展宿主中的 `extension.js` 与 WebView 前端两�
 | --- | --- |
 | App | 手机端；显示官方前端，提供工作窗口、附件选择、文件预览、终端与鼠标模式 |
 | Gateway | 手机与 Agent 均可访问的服务器；默认端口 `6767`，负责令牌鉴权与路由，不解析聊天内容 |
-| Agent | 运行 Codex 或 Claude Code 的服务器；从 VS Code Marketplace 下载官方插件，为每个工作窗口运行扩展宿主及其后端 |
+| Agent | 从 VS Code Marketplace 下载官方插件，为每个工作窗口运行扩展宿主及其后端 |
 
 Gateway 与 Agent 可以同机部署。Agent 主动向 Gateway 建立连接，一个 Gateway 可以接入多个 Agent。**App 与 Agent 使用同一个 Gateway 访问令牌时，App 中才会显示对应服务器。**
 
@@ -113,8 +113,10 @@ Windows 与 macOS Agent 见下方[实验性功能](#实验性功能)。
 安装 [Android APK](https://github.com/chensunlai/codex-remote/releases/latest/download/codex-remote-android.apk) 后：
 
 1. 填写 Gateway 的 HTTPS 地址与同一访问令牌。
-2. 在工作页新建窗口，选择在线服务器、工具（Codex 或 Claude Code）与工作目录。
-3. 首次使用某个工具时，点击 **“检查并下载 Codex”** 或 **“检查并下载 Claude Code”**，等待官方插件下载与初始化完成。
+2. 在工作页新建窗口，选择在线服务器、工具与工作目录。
+3. 首次使用某个工具时，点击对应的 **“检查并下载”** 按钮，等待官方插件下载与初始化完成。
+
+**Google Antigravity（试用）**：需同时更新 App、Gateway 和 Linux 或 macOS Agent。先在服务器上以运行 Agent 的用户完成 Google 认证，再新建 Antigravity 窗口。[官方插件](https://antigravity.google/docs/ide/extensions/vscode/) 首次启动会自动安装 `agy`。手机端不提供登录回调；登录后的聊天与审批尚待实机验证。
 
 官方插件由 Agent 从 Marketplace 下载，手机加载同一版本的前端资源。工作目录默认为 Agent 用户的主目录。
 

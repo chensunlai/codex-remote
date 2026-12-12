@@ -310,7 +310,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!tool.supports(service)) {
-            _state.update { it.copy(error = "Claude 需要 Linux Agent，或支持 Claude 的新版 macOS Agent") }
+            _state.update { it.copy(error = tool.unavailable) }
             return
         }
         val window = WorkspaceWindow(UUID.randomUUID().toString(), serviceId, workspace,
@@ -336,7 +336,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val current = _state.value
         val window = current.windows.firstOrNull { it.id == current.selectedWindowId } ?: return
         val service = current.services.firstOrNull { it.id == window.serviceId } ?: return
-        val target = if (window.toolId == CodingTool.CLAUDE.id) CodingTool.CODEX else CodingTool.CLAUDE
+        val target = CodingTool.fromId(window.toolId)?.next(service) ?: return
         if (target.supports(service)) openServiceToolWindow(service.id, target.id)
     }
 

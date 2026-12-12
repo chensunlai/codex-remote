@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.dp
 import dev.codexremote.app.R
 import dev.codexremote.app.model.CodingTool
 
-/** Official plugin marks; only the monochrome Codex mark follows the host theme. */
+/** Monochrome plugin marks follow the host theme. */
 @Composable
 internal fun CodingToolIcon(
     toolId: String,
@@ -20,7 +20,11 @@ internal fun CodingToolIcon(
 ) {
     val claude = toolId == CodingTool.CLAUDE.id
     Icon(
-        painter = painterResource(if (claude) R.drawable.ic_claude else R.drawable.ic_codex),
+        painter = painterResource(when (toolId) {
+            CodingTool.CLAUDE.id -> R.drawable.ic_claude
+            CodingTool.ANTIGRAVITY.id -> R.drawable.ic_antigravity
+            else -> R.drawable.ic_codex
+        }),
         contentDescription = contentDescription,
         modifier = modifier.size(20.dp),
         tint = if (claude) Color.Unspecified else LocalContentColor.current,

@@ -102,7 +102,7 @@ internal fun ExperimentalSettings(
                     CodexIcons.Network, "多个网关入口", "为同一网关配置内网、外网地址。网络变化或重连时按顺序选择，连接稳定时不切换。", multiple, enabled,
                 ) { onChange(http, it) }
                 ExperimentSwitch(
-                    CodexIcons.Messages, "旧版服务器模式", "开启后按服务器选择，并通过工具图标切换 Codex／Claude；关闭后恢复窗口列表。切换时保留已有窗口、草稿与任务。", !windowMode, enabled,
+                    CodexIcons.Messages, "旧版服务器模式", "开启后按服务器选择，并通过图标切换可用工具；关闭后恢复窗口列表。切换时保留已有窗口、草稿与任务。", !windowMode, enabled,
                     onChange = { onWindowModeChange(!it) },
                 )
                 ExperimentSwitch(

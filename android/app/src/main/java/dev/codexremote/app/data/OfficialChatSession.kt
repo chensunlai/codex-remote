@@ -10,6 +10,7 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import dev.codexremote.app.model.FilePreview
+import dev.codexremote.app.model.CodingTool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -74,7 +75,9 @@ internal class OfficialChatSession(
     private val surfaceOrder = mutableListOf<String>()
     private var origin = ""
     private var socket: WebSocket? = null
-    private var wire: ChunkedSocket? = null
+    @Volatile private var wire: ChunkedSocket? = null
+    @Volatile var loopback: ExtensionLoopback? = null
+        private set
     private var connectionGeneration = 0
     private var connectionStartedAt = 0L
     private var sequence = 0L
@@ -218,6 +221,8 @@ internal class OfficialChatSession(
 
     fun close() {
         closed = true
+        loopback?.close()
+        loopback = null
         connectionJob?.cancel()
         connectionGeneration += 1
         reconnect?.let(main::removeCallbacks)
@@ -239,6 +244,7 @@ internal class OfficialChatSession(
         if (closed || suspended == value) return
         suspended = value
         if (!value) { connect(); return }
+        loopback?.disconnect()
         connectionJob?.cancel()
         connectionJob = null
         connectionGeneration += 1
@@ -308,6 +314,7 @@ internal class OfficialChatSession(
     private fun disconnected(attempt: Int, reason: String?, retry: Boolean = true) {
         if (closed || suspended || attempt != connectionGeneration) return
         connectionGeneration += 1 // Fence the old socket's later onClosed/onFailure and queued messages.
+        loopback?.disconnect()
         if (unconfirmed.isNotEmpty()) invalidateRenderer()
         connected = false
         socket = null
@@ -327,14 +334,25 @@ internal class OfficialChatSession(
 
     private fun receive(packet: JSONObject) {
         when (packet.optString("type")) {
+            "port" -> loopback?.receive(packet.getString("id"), packet.getString("action"), packet.optString("data"))
             "ready" -> {
                 val snapshot = packet.optJSONObject("snapshot") ?: packet
-                require(toolId == "codex" || snapshot.optString("toolId") == toolId) { "扩展连接未确认工具类型，请升级 Gateway 和 Agent 后使用 Claude Code" }
+                require(toolId == "codex" || snapshot.optString("toolId") == toolId) { "扩展连接未确认工具类型，请升级 Gateway 和 Agent" }
                 val nextEpoch = snapshot.getString("epoch")
                 val nextView = snapshot.getString("viewId")
                 val nextHtml = snapshot.getString("html")
                 val nextOrigin = snapshot.getString("origin")
-                require(Uri.parse(nextOrigin).let { it.scheme == "https" && it.host?.endsWith(".codex-remote.invalid") == true }) { "无效的扩展页面来源" }
+                if (toolId == CodingTool.ANTIGRAVITY.id) {
+                    val authority = snapshot.getString("forwardAuthority")
+                    if (loopback?.authority != authority) {
+                        loopback?.close()
+                        loopback = ExtensionLoopback(authority) { id, action, data ->
+                            wire?.send(JSONObject().put("type", "port").put("id", id).put("action", action)
+                                .put("data", data).toString()) == true
+                        }
+                    }
+                    require(nextOrigin == loopback?.origin) { "无效的 Antigravity 页面来源" }
+                } else require(Uri.parse(nextOrigin).let { it.scheme == "https" && it.host?.endsWith(".codex-remote.invalid") == true }) { "无效的扩展页面来源" }
                 if (epoch != nextEpoch || viewId != nextView) cancelNativeRequests()
                 val changedHost = epoch != nextEpoch || viewId != nextView
                 val force = mustRecreatePage || changedHost || snapshot.optBoolean("resyncRequired")
@@ -346,7 +364,7 @@ internal class OfficialChatSession(
                 connected = true
                 android.util.Log.d("OfficialCodex", "extension-ready elapsedMs=${android.os.SystemClock.elapsedRealtime() - connectionStartedAt} reusedHost=${!changedHost} resync=${snapshot.optBoolean("resyncRequired")}")
                 mustRecreatePage = false
-                setHtml(surfaces.getValue("main"), nextHtml, force)
+                if (loopback == null || nextHtml.isNotEmpty()) setHtml(surfaces.getValue("main"), nextHtml, force)
                 reconcileSurfaces(snapshot, force)
                 snapshot.optJSONArray("frames")?.objects()?.forEach(::frame)
                 snapshot.optJSONArray("pendingHostRequests")?.objects()?.forEach(::hostRequest)
@@ -355,7 +373,11 @@ internal class OfficialChatSession(
                 acknowledge()
                 setVisible(visible)
                 hostResponses.values.forEach { wire?.send(it.toString()) }
-                onStatus(if (recoveryNotice) "连接已恢复，请确认操作结果；未确认的操作未自动重发。" else null)
+                onStatus(when {
+                    loopback != null && nextHtml.isEmpty() -> "正在准备 Antigravity，首次运行需下载官方后端…"
+                    recoveryNotice -> "连接已恢复，请确认操作结果；未确认的操作未自动重发。"
+                    else -> null
+                })
                 recoveryNotice = false
                 flushPending()
             }
@@ -392,6 +414,7 @@ internal class OfficialChatSession(
                 }
             }
             "html" -> {
+                if (loopback != null && frame.optString("surfaceId", "main") == "main") onStatus(null)
                 val surface = surfaces[frame.optString("surfaceId", "main")]
                 val payload = frame.opt("payload")
                 val html = if (payload is JSONObject) payload.optString("html") else payload as? String
@@ -565,7 +588,7 @@ internal class OfficialChatSession(
             .primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
         "clipboard.write" -> {
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                .setPrimaryClip(ClipData.newPlainText(if (toolId == "claude") "Claude Code" else "Codex", params.optString("text")))
+                .setPrimaryClip(ClipData.newPlainText(CodingTool.title(toolId), params.optString("text")))
             null
         }
         "openExternal" -> onExternalUrl(params.getString("url"))

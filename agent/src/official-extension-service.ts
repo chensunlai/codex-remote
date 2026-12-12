@@ -9,6 +9,7 @@ import { resolveExtensionHostDirectory, resolveNodeExecutable } from "./node-run
 import { superviseWindowsHost, type HostSupervisor } from "./windows-host-supervisor.js";
 import { codexCommand } from "./codex-command.js";
 import { extensionTools, type ExtensionToolId } from "./extension-tools.js";
+import { ExtensionPort } from "./extension-port.js";
 
 export interface ExtensionViewFrame {
   viewId: string;
@@ -46,6 +47,7 @@ interface ExtensionView {
   bytes: number;
   child: ChildProcess;
   supervisor?: HostSupervisor;
+  port?: ExtensionPort;
   started: Promise<void>;
   deliveries: Map<string, string>;
   pending: Map<string, NativeRequest>;
@@ -120,7 +122,18 @@ export class OfficialExtensionService {
     private readonly emit: (frame: ExtensionViewFrame) => void,
     store?: OfficialExtensionStore,
     private readonly toolId: ExtensionToolId = "codex",
+    private readonly emitPort?: (packet: unknown) => Promise<void>,
   ) { this.store = store ?? new OfficialExtensionStore(join(directory, "packages"), { toolId }); }
+
+  portPacket(params: Record<string, unknown>): void {
+    const view = this.views.get(String(params.viewId));
+    if (!view?.port || !view.attached || view.stopping || view.epoch !== params.epoch ||
+        view.rendererId !== params.rendererId || typeof params.id !== "string") return;
+    const { viewId, epoch, rendererId } = view;
+    view.port.receive(params.id, params.action, params.data, async data => {
+      await this.emitPort?.({ viewId, epoch, rendererId, id: params.id, action: data ? "data" : "close", data });
+    });
+  }
 
   async request(method: string, params: Record<string, unknown>): Promise<unknown> {
     if (["extension.view.attach", "extension.view.close", "extension.view.restart", "extension.apply", "extension.follow", "extension.follow.apply"].includes(method)) {
@@ -169,8 +182,18 @@ export class OfficialExtensionService {
           // Exercise only the published activation/provider lifecycle before
           // replacing the current package or stopping any live conversation.
           await mkdir(this.directory, { recursive: true, mode: 0o700 });
-          const probe = await this.open("verify-" + randomUUID(), "verification", this.directory, state.candidate);
-          try { await probe.started; } finally { await this.stop(probe); }
+          if (this.toolId === "antigravity") {
+            // Activating a throwaway Google host would download agy and start a hub
+            // in the package directory. Check its public sidebar contribution instead.
+            const contributions = state.candidate.manifest.contributes as { views?: Record<string, { type: string; id: string }[]> } | undefined;
+            if (!Object.values(contributions?.views ?? {}).flat().some(item =>
+              item.type === "webview" && item.id === extensionTools.antigravity.sidebarViewId)) {
+              throw new Error("Antigravity 插件未声明官方侧边栏入口");
+            }
+          } else {
+            const probe = await this.open("verify-" + randomUUID(), "verification", this.directory, state.candidate);
+            try { await probe.started; } finally { await this.stop(probe); }
+          }
           await this.store.activate(state.candidate.sha256);
           this.followCandidate = undefined;
           await this.stopAll("正在应用官方前端更新");
@@ -197,6 +220,7 @@ export class OfficialExtensionService {
       }
       case "extension.view.detach": {
         const view = this.owned(params);
+        view.port?.clear();
         view.attached = false;
         await this.send(view, { type: "visibility", visible: false });
         return {};
@@ -303,6 +327,7 @@ export class OfficialExtensionService {
   disconnected(): void {
     // The extension and app-server belong to Agent, never to this connection.
     for (const view of this.views.values()) {
+      view.port?.clear();
       view.attached = false;
       void this.send(view, { type: "visibility", visible: false }).catch(() => {});
     }
@@ -341,14 +366,25 @@ export class OfficialExtensionService {
       view.pending.clear();
       view.deliveries.clear();
     }
+    view.port?.clear();
     view.rendererId = rendererId;
     view.attached = true;
-    try { await view.started; }
-    catch (error) { await this.stop(view); throw error; }
+    // Google downloads agy during activation. Don't block the Gateway handshake on it.
+    if (!view.port) {
+      try { await view.started; }
+      catch (error) { await this.stop(view); throw error; }
+    }
+    // agy's iframe bootstrap is single-use. A fresh WebView must be resolved by
+    // the official provider, while reconnecting the same renderer keeps its DOM.
+    if (view.port && view.html && (!sameRenderer || !resume)) {
+      view.html = "";
+      await this.send(view, { type: "resolve-view" });
+    }
     await this.send(view, { type: "visibility", visible: true });
     return {
       toolId: this.toolId,
       viewId, epoch: view.epoch, sequence: view.sequence, version: view.version, packageSha256: view.packageSha256, origin: view.origin, html: view.html,
+      ...(view.port ? { forwardAuthority: view.port.authority } : {}),
       frames: resume ? view.frames.filter(({ frame }) => {
         if (frame.sequence <= after || frame.type === "html") return false;
         // The snapshot owns current panel titles/HTML. Only closes are needed
@@ -374,7 +410,8 @@ export class OfficialExtensionService {
     const stateDirectory = join(this.directory, "state", viewId);
     await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
     if (this.closed) throw new Error("官方扩展宿主已关闭");
-    const origin = "https://v" + viewId.slice(0, 40) + ".codex-remote.invalid";
+    const port = this.toolId === "antigravity" ? new ExtensionPort() : undefined;
+    const origin = port ? "http://127.0.0.1:" + port.authority.split(":")[1] : "https://v" + viewId.slice(0, 40) + ".codex-remote.invalid";
     const command = this.toolId === "codex" ? codexCommand(this.executable) : { env: process.env };
     const child = spawn(node, [join(hostDirectory, "runtime.cjs")], {
       cwd: workspace, stdio: ["ignore", "pipe", "pipe", "ipc"], env: command.env,
@@ -389,12 +426,19 @@ export class OfficialExtensionService {
     const view: ExtensionView = {
       viewId, epoch: randomUUID(), rendererId, attached: true, workspace, version: extension.version, packageSha256: extension.sha256, origin, html: "", surfaces: new Map(), sequence: 0,
       dropped: 0, frames: [], bytes: 0, child, started, deliveries: new Map(), pending: new Map(), processes: new Map(), stopping: false,
+      ...(port ? { port } : {}),
     };
     this.views.set(viewId, view);
-    const timer = setTimeout(() => { rejectStart(new Error("官方扩展启动超时")); void this.stop(view); }, 30_000);
+    const timer = setTimeout(() => {
+      const message = "官方扩展启动超时";
+      rejectStart(new Error(message));
+      if (port) this.frame(view, "status", { state: "error", message, retryable: false, reloadRequired: false });
+      void this.stop(view);
+    }, port ? 600_000 : 30_000);
     child.on("message", raw => {
-      const event = raw as { type: string; surfaceId?: string; payload?: unknown; message?: string; fatal?: boolean; pid?: number; version?: string | null };
+      const event = raw as { type: string; port?: number; surfaceId?: string; payload?: unknown; message?: string; fatal?: boolean; pid?: number; version?: string | null };
       if (event.type === "started") { clearTimeout(timer); timing("activated", spawnedAt); resolveStart(); }
+      else if (event.type === "forward" || event.type === "unforward") port?.forward(event.port ?? 0, event.type === "forward");
       else if (event.type === "process-start" && event.pid) view.processes.set(event.pid, event.version ?? null);
       else if (event.type === "process-exit" && event.pid) view.processes.delete(event.pid);
       else if (event.type === "error") {
@@ -467,6 +511,7 @@ export class OfficialExtensionService {
         extensionDirectory: extension.directory, main: extension.manifest.main, stateDirectory, workspace,
         clientId: viewId, hostId: view.epoch, origin, toolId: this.toolId,
         sidebarViewId: extensionTools[this.toolId].sidebarViewId,
+        ...(port ? { forwardAuthority: port.authority } : {}),
         ...(this.toolId === "codex" ? { cliExecutable: (command as ReturnType<typeof codexCommand>).executable } : {}),
       } });
     } catch (error) {
@@ -519,6 +564,7 @@ export class OfficialExtensionService {
   private stop(view: ExtensionView): Promise<void> {
     if (view.stopped) return view.stopped;
     view.stopping = true;
+    view.port?.clear();
     view.stopped = (async () => {
       await new Promise<void>(resolve => {
         if (!view.child.pid || view.child.exitCode !== null || view.child.signalCode !== null) { resolve(); return; }

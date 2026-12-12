@@ -18,10 +18,18 @@ enum class RuntimeState { CONNECTED, DISCONNECTED }
 
 /** Tool selection belongs to a window; official business messages remain opaque. */
 enum class CodingTool(val id: String, val title: String) {
-    CODEX("codex", "Codex"), CLAUDE("claude", "Claude Code");
+    CODEX("codex", "Codex"), CLAUDE("claude", "Claude Code"), ANTIGRAVITY("antigravity", "Antigravity");
 
-    fun supports(service: RemoteService): Boolean = this == CODEX || service.platform == "linux" ||
-        (service.platform == "darwin" && service.capabilities?.contains("claude-extension-host-v1") == true)
+    val label get() = if (this == CLAUDE) "Claude" else title
+    val unavailable get() = "$title 需要支持该工具的新版 Linux 或 macOS Agent"
+
+    fun supports(service: RemoteService): Boolean = this == CODEX ||
+        (this == CLAUDE && service.platform == "linux") ||
+        (service.platform in listOf("linux", "darwin") && service.capabilities?.contains("$id-extension-host-v1") == true)
+
+    fun next(service: RemoteService?): CodingTool = (1 until entries.size)
+        .map { entries[(ordinal + it) % entries.size] }
+        .firstOrNull { service != null && it.supports(service) } ?: CLAUDE
 
     companion object {
         fun fromId(id: String): CodingTool? = entries.firstOrNull { it.id == id }

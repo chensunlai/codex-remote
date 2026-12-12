@@ -367,14 +367,14 @@ private fun WorkspaceWelcome(
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 CodingTool.entries.forEach { tool ->
-                                    val enabled = tool != CodingTool.CLAUDE || onlineServers.any { tool.supports(it) }
+                                    val enabled = onlineServers.any { tool.supports(it) }
                                     FilledTonalButton(onClick = { onCreateWindow(tool) }, enabled = enabled,
                                         modifier = Modifier.height(48.dp).semantics {
-                                            if (!enabled) contentDescription = "Claude，需要在线且支持 Claude 的 Linux 或 macOS 服务器"
+                                            if (!enabled) contentDescription = tool.unavailable
                                         }, contentPadding = PaddingValues(horizontal = 20.dp)) {
                                         CodingToolIcon(tool.id, Modifier.size(20.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(if (tool == CodingTool.CODEX) "Codex" else "Claude")
+                                        Text(tool.label)
                                     }
                                 }
                             }

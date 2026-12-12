@@ -64,7 +64,7 @@ internal fun NewWorkspaceWindowDialog(state: AppState, viewModel: MainViewModel,
     var serviceId by remember {
         val defaultId = state.selectedServiceId ?: state.services.firstOrNull { it.runtimeState == RuntimeState.CONNECTED }?.id ?: state.services.firstOrNull()?.id
         val defaultService = state.services.firstOrNull { it.id == defaultId }
-        mutableStateOf(if (initialTool == CodingTool.CLAUDE &&
+        mutableStateOf(if (initialTool != CodingTool.CODEX &&
             (defaultService == null || defaultService.runtimeState != RuntimeState.CONNECTED || !initialTool.supports(defaultService))) {
             state.services.firstOrNull { it.runtimeState == RuntimeState.CONNECTED && initialTool.supports(it) }?.id
         } else defaultId)
@@ -114,16 +114,16 @@ internal fun NewWorkspaceWindowDialog(state: AppState, viewModel: MainViewModel,
                             contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                             border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant),
                         ) {
-                            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp).alpha(if (enabled) 1f else 0.38f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.heightIn(min = 60.dp).padding(vertical = 8.dp).alpha(if (enabled) 1f else 0.38f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
                                 CodingToolIcon(candidate.id)
-                                Text(if (candidate == CodingTool.CLAUDE) "Claude" else "Codex", style = MaterialTheme.typography.labelLarge)
+                                Text(candidate.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
-                if (service != null && !tool.supports(service)) Text("Claude 需要 Linux Agent，或支持 Claude 的新版 macOS Agent。",
+                if (service != null && !tool.supports(service)) Text(tool.unavailable,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 CodexTextField(title, { title = it.take(80) }, label = "窗口名称", modifier = Modifier.fillMaxWidth(),
                     placeholder = service?.let { defaultWorkspaceWindowTitle(state.windows, it.id, tool.id, it.name) }.orEmpty())

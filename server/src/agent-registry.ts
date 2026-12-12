@@ -417,7 +417,7 @@ export class AgentRegistry extends EventEmitter {
     if (requiredCapabilities.length) {
       const description = await peer.describe();
       if (!requiredCapabilities.every(capability => description.capabilities?.includes(capability))) {
-        throw new AppError(409, "UPGRADE_AGENT_REQUIRED", "请升级该服务器的 Linux Agent 以使用 Claude Code");
+        throw new AppError(409, "UPGRADE_AGENT_REQUIRED", "请升级该服务器的 Agent 以使用此工具");
       }
     }
     // Keep the checked connection: a replacement Agent must never inherit its capabilities.
@@ -500,6 +500,12 @@ export class AgentRegistry extends EventEmitter {
 
   private handleEvent(peer: AgentPeer, message: AgentEventMessage): void {
     const payload = asRecord(message.payload);
+    if (message.event === "extension.port") {
+      if (this.peers.get(this.key(peer.ownerId, peer.serviceId)) === peer) {
+        this.emit("extension.port", peer.ownerId, peer.serviceId, payload);
+      }
+      return;
+    }
     if (message.event === "extension.view") {
       if (this.peers.get(this.key(peer.ownerId, peer.serviceId)) !== peer) return;
       if (

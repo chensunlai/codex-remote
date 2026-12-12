@@ -219,6 +219,8 @@ function createHost(options, send) {
     CommentThreadState: { Unresolved: 0, Resolved: 1 }, CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
     ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 }, FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 },
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+    DecorationRangeBehavior: { OpenOpen: 0, ClosedClosed: 1, OpenClosed: 2, ClosedOpen: 3 },
+    ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
     ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 }, TextEditorRevealType: { Default: 0 },
     SymbolKind: { File: 0, Module: 1, Namespace: 2, Package: 3, Class: 4, Method: 5, Property: 6, Field: 7, Constructor: 8, Function: 11, Variable: 12, Constant: 13 },
     l10n: { t(message, ...args) { const value = typeof message === 'string' ? message : message.message; return value.replace(/\{(\d+)\}/g, (_, n) => String(args[Number(n)] ?? '{' + n + '}')); } },
@@ -226,6 +228,13 @@ function createHost(options, send) {
       appName: 'Codex Remote', appRoot: path.dirname(options.extensionDirectory), language: options.language || 'zh-cn', remoteName: undefined,
       uriScheme: 'codex-remote', machineId: options.clientId, sessionId: options.hostId, isTelemetryEnabled: false,
       uiKind: 1, shell: process.env.SHELL || (process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'),
+      async asExternalUri(uri) {
+        if (uri.scheme !== 'http' || !/^(127\.0\.0\.1|localhost):\d+$/.test(uri.authority) || !options.forwardAuthority) return uri;
+        const port = Number(uri.authority.split(':')[1]);
+        if (!options.isHub(port)) throw new Error('Only the current Antigravity hub can be forwarded');
+        send({ type: 'forward', port });
+        return uri.with({ authority: options.forwardAuthority });
+      },
       clipboard: { readText: () => ask('clipboard.read', {}), writeText: text => ask('clipboard.write', { text }).then(() => undefined) },
       openExternal: uri => ask('openExternal', { url: uri.toString() }), onDidChangeTelemetryEnabled: noEvent,
     },
@@ -261,7 +270,8 @@ function createHost(options, send) {
       onDidChangeConfiguration: configChanged.event, onDidChangeWorkspaceFolders: noEvent,
       onDidChangeTextDocument: editor.events.changed.event, onDidOpenTextDocument: editor.events.opened.event,
       onDidCloseTextDocument: editor.events.closed.event, onWillSaveTextDocument: editor.events.willSave.event,
-      onDidSaveTextDocument: editor.events.saved.event,
+      onDidSaveTextDocument: editor.events.saved.event, onWillRenameFiles: noEvent,
+      onDidSaveNotebookDocument: noEvent,
       createFileSystemWatcher(pattern, ignoreCreateEvents = false, ignoreChangeEvents = false, ignoreDeleteEvents = false) {
         const created = new EventEmitter(), changed = new EventEmitter(), deleted = new EventEmitter();
         const base = pattern?.baseUri?.fsPath || options.workspace;
@@ -310,7 +320,8 @@ function createHost(options, send) {
       activeColorTheme: { kind: 2 }, onDidChangeActiveColorTheme: noEvent,
       onDidChangeWindowState: windowChanged.event, onDidChangeActiveTextEditor: editor.events.activeChanged.event,
       onDidChangeVisibleTextEditors: editor.events.visibleChanged.event, onDidChangeTextEditorSelection: noEvent,
-      onDidChangeTerminalShellIntegration: noEvent, onDidCloseTerminal: noEvent,
+      onDidChangeTerminalShellIntegration: noEvent, onDidCloseTerminal: noEvent, onDidChangeActiveTerminal: noEvent,
+      visibleNotebookEditors: [], onDidChangeActiveNotebookEditor: noEvent, onDidChangeTextEditorVisibleRanges: noEvent,
       onDidStartTerminalShellExecution: noEvent, onDidEndTerminalShellExecution: noEvent,
       createOutputChannel: outputChannel,
       createStatusBarItem() { return { text: '', tooltip: '', command: undefined, show() {}, hide() {}, dispose() {} }; },
@@ -369,6 +380,7 @@ function createHost(options, send) {
     async resolveView() {
       const id = options.sidebarViewId || (providers.has('chatgpt.sidebarView') ? 'chatgpt.sidebarView' : providers.keys().next().value);
       if (!id) throw new Error('Official extension did not register a WebView provider');
+      views.get(id)?.dispose();
       const view = makeWebview(id);
       await providers.get(id).resolveWebviewView(view, { state: undefined }, { isCancellationRequested: false, onCancellationRequested: noEvent });
       return view;

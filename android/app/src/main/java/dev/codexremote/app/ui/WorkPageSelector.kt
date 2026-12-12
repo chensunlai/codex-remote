@@ -89,7 +89,7 @@ internal fun WorkPageSelector(
     } else {
         val serviceId = window?.serviceId ?: state.selectedServiceId
         val service = state.services.firstOrNull { it.id == serviceId }
-        val target = if (window?.toolId == CodingTool.CLAUDE.id) CodingTool.CODEX else CodingTool.CLAUDE
+        val target = (window?.toolId?.let(CodingTool::fromId) ?: CodingTool.CODEX).next(service)
         val canSwitch = enabled && window != null && window.id !in state.busyWindowIds && service?.let(target::supports) == true
         Row(verticalAlignment = Alignment.CenterVertically) {
             ServiceSelector(state.services, serviceId, onSelectService,

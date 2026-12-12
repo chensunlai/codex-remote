@@ -202,7 +202,7 @@ fun OfficialChatScreen(state: AppState, viewModel: MainViewModel, window: Worksp
     }
 
     LaunchedEffect(scopeKey, service.runtimeState, supported, visible, updateNotice) {
-        if (!supported) { error = "Claude 需要 Linux Agent，或支持 Claude 的新版 macOS Agent"; return@LaunchedEffect }
+        if (!supported) { error = CodingTool.fromId(window.toolId)?.unavailable ?: "尚不支持该工具"; return@LaunchedEffect }
         try {
             extension = viewModel.gatewayApi.extensionStatus(service.id, window.toolId)
             error = extension?.version("error")
@@ -583,6 +583,9 @@ private fun OfficialSurfaceWebView(session: OfficialChatSession, surfaceId: Stri
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (session.toolId == CodingTool.ANTIGRAVITY.id) {
+                android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            }
             WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
             addJavascriptInterface(session.bridge(surfaceId), "CodexExtensionBridge")
             var originHost: String? = null
@@ -626,11 +629,14 @@ private fun OfficialSurfaceWebView(session: OfficialChatSession, surfaceId: Stri
                     return true
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (request.url.host == originHost) return false
+                    if (!request.isForMainFrame && request.url.scheme == "http" &&
+                        request.url.authority == session.loopback?.authority && session.loopback != null) return false
+                    if (session.loopback == null && request.url.host == originHost) return false
                     if (request.isForMainFrame && request.hasGesture()) session.requestExternal(request.url.toString())
                     return true
                 }
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    if (request.isForMainFrame && session.loopback != null) return null
                     return officialWebViewResource(request.url, originHost, load = { version, path ->
                         val packageSha256 = session.packageSha256
                         viewModel.officialFrontends.resources.load(session.resourceScope, packageSha256, version, path) {
@@ -655,7 +661,9 @@ private fun OfficialSurfaceWebView(session: OfficialChatSession, surfaceId: Stri
                     script = WebViewCompat.addDocumentStartJavaScript(this,
                         "window.__codexExtensionConfig = $config;\n$bridgeSource", setOf(origin))
                     // webview.html belongs to the official extension. Do not rewrite or inject into it.
-                    loadDataWithBaseURL("${origin.trimEnd('/')}/", html, "text/html", "UTF-8", null)
+                    val local = session.loopback
+                    if (local != null) loadUrl(local.document(html))
+                    else loadDataWithBaseURL("${origin.trimEnd('/')}/", html, "text/html", "UTF-8", null)
                 } else onStatus("当前 Android System WebView 不支持页面初始化，请更新系统 WebView 后重试。")
             }
         }).also { pointerContainer = it; onPointerContainerChanged(it) }

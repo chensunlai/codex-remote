@@ -16,6 +16,9 @@ process.on('message', async message => {
   try {
     if (message.type === 'start') {
       if (host) throw new Error('Extension host is already started');
+      // Only expose the hub actually launched by this extension, never arbitrary loopback services.
+      const hubs = new Map();
+      message.options.isHub = port => hubs.has(port);
       host = createHost(message.options, event => {
         if (event.type === 'message') emit({ type: 'message', surfaceId: event.surfaceId, payload: encode(event.message) }); else emit(event);
       });
@@ -30,6 +33,18 @@ process.on('message', async message => {
         children.add(child);
         child.once('exit', () => { children.delete(child); emit({ type: 'process-exit', pid: child.pid }); });
         child.once('spawn', () => {
+          if (message.options.toolId === 'antigravity') {
+            const port = Number(child.spawnargs?.find(arg => arg.startsWith('--hub-port='))?.split('=')[1]);
+            if (child.spawnargs?.includes('--hub') && port > 0 && port <= 65535) {
+              hubs.set(port, child);
+              child.once('exit', () => {
+                if (hubs.get(port) !== child) return;
+                hubs.delete(port);
+                emit({ type: 'unforward', port });
+              });
+            }
+            return;
+          }
           const isClaude = message.options.toolId === 'claude';
           const isBackend = isClaude ? child.spawnargs?.includes('--input-format') && child.spawnargs?.includes('stream-json') : child.spawnargs?.includes('app-server');
           if (isBackend) {
@@ -45,7 +60,8 @@ process.on('message', async message => {
       host.extension.exports = await extension.activate(host.context);
       await host.resolveView();
       emit({ type: 'started' });
-    } else if (message.type === 'message') host?.receive(decode(message.payload), message.surfaceId || 'main');
+    } else if (message.type === 'resolve-view') await host.resolveView();
+    else if (message.type === 'message') host?.receive(decode(message.payload), message.surfaceId || 'main');
     else if (message.type === 'close-surface') await host?.closeSurface(message.surfaceId);
     else if (message.type === 'surface-action') await host?.surfaceAction(message.surfaceId, message.action);
     else if (message.type === 'visibility') host?.visibility(message.visible);

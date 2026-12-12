@@ -181,6 +181,7 @@ function registerMetaRoutes(app: FastifyInstance, config: ServerConfig, settings
         "official-extension-host-v1",
         "extension-window-management-v1",
         "extension-tools-v1",
+        "antigravity-extension-host-v1",
         "gateway-admin-v1",
       ],
     },

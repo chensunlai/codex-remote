@@ -357,6 +357,51 @@ describe("Gateway and real Agent official extension host integration", () => {
     expect(unwire((await restored.messages.next(message => message.type === "message")).payload).echo).toBe("restored");
   }, 30_000);
 
+  it.skipIf(process.platform === "win32")("relays only the current Antigravity hub and re-resolves single-use pages without restarting it", async () => {
+    const source = join(directory, "google");
+    await mkdir(source);
+    await writeFile(join(source, "package.json"), JSON.stringify({
+      publisher: "google", name: "google-antigravity", version: "1.14.0", main: "extension.cjs",
+    }));
+    await writeFile(join(source, "extension.cjs"), `
+      const v = require('vscode'), net = require('net'), {spawn} = require('child_process');
+      exports.activate = async ctx => {
+        const server = net.createServer(s => s.pipe(s));
+        await new Promise(r => server.listen(0, '127.0.0.1', r));
+        const port = server.address().port;
+        const child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)', '--', '--hub', '--hub-port='+port]);
+        await new Promise(r => child.once('spawn',r));
+        const mapped = await v.env.asExternalUri(v.Uri.parse('http://127.0.0.1:'+port));
+        await require('assert').rejects(v.env.asExternalUri(v.Uri.parse('http://localhost:22')));
+        let count=0;
+        ctx.subscriptions.push(v.window.registerWebviewViewProvider('antigravity.panel', {
+          resolveWebviewView(view) { view.webview.html = mapped.authority + ':' + (++count) }
+        }));
+        ctx.subscriptions.push({dispose:()=>server.close()});
+      };`);
+    const store = new OfficialExtensionStore(join(directory, "agent-data", "antigravity-extension", "packages"), { toolId: "antigravity" });
+    await store.importDirectory(source);
+    await store.activate();
+    const first = await connect({ toolId: "antigravity" });
+    const ready = await first.messages.next(m => m.type === "ready");
+    expect(ready.toolId).toBe("antigravity");
+    const html = ready.html || (await first.messages.next(m => m.type === "html")).payload.html;
+    expect(html).toBe(ready.forwardAuthority + ":1");
+    const id = "be6b1735-789e-4fc4-9750-14fe0e98491c";
+    packet(first.socket, { type: "port", action: "open", id, port: 22 });
+    packet(first.socket, { type: "port", action: "data", id, data: PICTURE.toString("base64") });
+    const echoed = await first.messages.next(m => m.type === "port");
+    expect(echoed).toMatchObject({ id, action: "data", data: PICTURE.toString("base64") });
+    const resumed = await connect({ toolId: "antigravity", epoch: ready.epoch, after: "0" });
+    const same = await resumed.messages.next(m => m.type === "ready");
+    expect(same.html).toBe(html);
+    expect(same.frames.some((m: Json) => m.type === "port")).toBe(false);
+    const next = await connect({ toolId: "antigravity", rendererId: NEW_RENDERER });
+    const fresh = await next.messages.next(m => m.type === "ready");
+    expect(fresh.epoch).toBe(ready.epoch);
+    expect(fresh.html || (await next.messages.next(m => m.type === "html")).payload.html).toBe(ready.forwardAuthority + ":2");
+  }, 30_000);
+
   it("transfers an opaque message larger than 64 MiB in both directions and keeps later updates ordered", async () => {
     const channel = await connect();
     const ready = await channel.messages.next(message => message.type === "ready");

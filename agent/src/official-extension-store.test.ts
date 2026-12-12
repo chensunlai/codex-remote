@@ -70,6 +70,19 @@ describe("complete official extension packages", () => {
     await expect(claude.importDirectory(await source(root, "1.0.0"))).rejects.toThrow("身份或入口无效");
   });
 
+  it("accepts Google's universal stable VSIX only for Antigravity", async () => {
+    const file = { assetType: "Microsoft.VisualStudio.Services.VSIXPackage", source: "https://google.gallery.vsassets.io/1.14.0" };
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ results: [{ extensions: [{
+      publisher: { publisherName: "Google" }, extensionName: "google-antigravity", versions: [
+        { version: "1.15.0", properties: [{ key: "Microsoft.VisualStudio.Code.PreRelease", value: "true" }], files: [file] },
+        { version: "1.14.0", files: [file] },
+      ],
+    }] }] }));
+    expect(await queryLatestOfficialExtension(fetch, "linux-x64", "antigravity")).toEqual({ version: "1.14.0", downloadUrl: file.source });
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).filters[0].criteria[0].value).toBe("google.google-antigravity");
+    await expect(queryLatestOfficialExtension(fetch, "linux-x64", "claude")).rejects.toThrow("发布者身份");
+  });
+
   it("queries only the official Claude publisher and rejects unsupported platforms", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ results: [{ extensions: [{
       publisher: { publisherName: "Anthropic" }, extensionName: "claude-code", versions: [

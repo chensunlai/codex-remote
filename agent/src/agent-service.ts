@@ -23,7 +23,7 @@ export class AgentService {
   private readonly channels: CodexChannels;
   private readonly runtimeControl: CodexRuntimeControl;
   private readonly extensions: OfficialExtensionService;
-  private readonly claudeExtension: OfficialExtensionService | undefined;
+  private readonly extraTools = new Map<string, OfficialExtensionService>();
 
   constructor(codexExecutable: string, dataDirectory = resolve(".codex-remote-agent")) {
     this.channels = new CodexChannels(codexExecutable, (frame) => {
@@ -33,11 +33,15 @@ export class AgentService {
       void this.emit("extension.view", frame).catch(() => {});
     });
     this.extensions.startVersionFollower();
-    if (["linux", "darwin"].includes(process.platform) && ["x64", "arm64"].includes(process.arch)) this.claudeExtension = new OfficialExtensionService(
-      join(dataDirectory, "claude-extension"), "", frame => {
-        void this.emit("extension.view", frame).catch(() => {});
-      }, undefined, "claude",
-    );
+    if (["linux", "darwin"].includes(process.platform) && ["x64", "arm64"].includes(process.arch)) {
+      for (const tool of ["claude", "antigravity"] as const) {
+        this.extraTools.set(tool, new OfficialExtensionService(
+          join(dataDirectory, tool + "-extension"), "", frame => {
+            void this.emit("extension.view", frame).catch(() => {});
+          }, undefined, tool, packet => this.emit("extension.port", packet),
+        ));
+      }
+    }
     const runtimes = {
       status: () => [...this.channels.status(), ...this.extensions.runtimeStatus()],
       restart: async () => { await Promise.all([this.channels.restart(), this.extensions.restart()]); },
@@ -57,7 +61,10 @@ export class AgentService {
 
   setTransport(transport?: Transport): void {
     this.transport = transport;
-    if (!transport) { this.channels.disconnected(); this.extensions.disconnected(); this.claudeExtension?.disconnected(); }
+    if (!transport) {
+      this.channels.disconnected(); this.extensions.disconnected();
+      for (const service of this.extraTools.values()) service.disconnected();
+    }
   }
 
   async request(method: string, rawParams: unknown): Promise<unknown> {
@@ -65,8 +72,8 @@ export class AgentService {
     const params = record(rawParams);
     if (method.startsWith("extension.")) {
       const toolId = extensionToolId(params.toolId);
-      const extension = toolId === "codex" ? this.extensions : this.claudeExtension;
-      if (!extension) throw new Error("Claude Code 暂仅支持 Linux/macOS Agent");
+      const extension = toolId === "codex" ? this.extensions : this.extraTools.get(toolId);
+      if (!extension) throw new Error("该工具暂仅支持 Linux/macOS Agent");
       return extension.request(method, params);
     }
     switch (method) {
@@ -83,7 +90,7 @@ export class AgentService {
             "official-extension-host-v1",
             "extension-window-management-v1",
             "extension-tools-v1",
-            ...(this.claudeExtension ? ["claude-extension-host-v1"] : []),
+            ...Array.from(this.extraTools.keys(), id => id + "-extension-host-v1"),
             ...(process.platform === "win32" ? [] : ["terminal"]),
             ...(["linux", "darwin"].includes(process.platform) ? ["agent-maintenance-v1"] : []),
             "files",
@@ -180,6 +187,9 @@ export class AgentService {
     this.assertSupported(method);
     const params = record(rawParams);
     switch (method) {
+      case "extension.port":
+        this.extraTools.get("antigravity")?.portPacket(params);
+        return;
       case "terminal.write":
         this.terminals.write(
           stringValue(params.terminalId, "terminalId"),
@@ -215,7 +225,7 @@ export class AgentService {
     this.terminals.closeAll();
     this.channels.close();
     this.extensions.close();
-    this.claudeExtension?.close();
+    for (const service of this.extraTools.values()) service.close();
   }
 
   private emit(event: string, payload: unknown): Promise<void> {

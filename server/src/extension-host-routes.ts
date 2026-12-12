@@ -16,7 +16,7 @@ const LEGACY_BUFFER_BYTES = 16 * 1024 * 1024;
 const MAX_RESOURCE_BYTES = 12 * 1024 * 1024 - 4096;
 const gunzipAsync = promisify(gunzip);
 const serviceParams = z.object({ serviceId: z.string().uuid() });
-const toolIdSchema = z.enum(["codex", "claude"]).default("codex");
+const toolIdSchema = z.enum(["codex", "claude", "antigravity"]).default("codex");
 type ToolId = z.infer<typeof toolIdSchema>;
 const toolQuery = z.object({ toolId: toolIdSchema });
 const viewQuery = z.object({
@@ -29,6 +29,8 @@ const viewQuery = z.object({
 });
 const viewControl = viewQuery.pick({ clientId: true, workspace: true, epoch: true, toolId: true });
 const incomingMessage = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("port"), id: z.string().uuid(), action: z.enum(["open", "data", "close"]),
+    data: z.string().max(100_000).optional() }),
   z.object({
     type: z.literal("message"),
     messageId: z.string().min(1).max(255),
@@ -89,7 +91,7 @@ export function registerExtensionHostRoutes(app: FastifyInstance, services: Gate
   function requestTool<T = unknown>(ownerId: string, serviceId: string, toolId: ToolId,
     method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<T> {
     return services.agents.request<T>(ownerId, serviceId, method, { ...params, toolId }, timeoutMs,
-      toolId === "claude" ? ["extension-tools-v1", "claude-extension-host-v1"] : []);
+      toolId === "codex" ? [] : ["extension-tools-v1", toolId + "-extension-host-v1"]);
   }
 
   app.get(`${base}/status`, async (request) => {
@@ -320,6 +322,13 @@ export function registerExtensionHostRoutes(app: FastifyInstance, services: Gate
         socket.close(1012, "Agent disconnected; reconnect to resume");
       }
     };
+    const onPort = (owner: string, service: string, packet: Record<string, unknown>): void => {
+      if (current() && snapshot && owner === ownerId && service === serviceId && packet.viewId === viewId &&
+          packet.rendererId === rendererId && packet.epoch === snapshot.epoch) {
+        send({ type: "port", id: packet.id, action: packet.action, data: packet.data });
+      }
+    };
+    if (toolId === "antigravity") services.agents.on("extension.port", onPort);
     services.agents.on("extension.view", onFrame);
     services.agents.on("disconnected", onDisconnected);
     let alive = true;
@@ -342,7 +351,7 @@ export function registerExtensionHostRoutes(app: FastifyInstance, services: Gate
       }, 120_000);
       if (!current()) return;
       if (snapshot.viewId !== viewId) throw new Error("Extension host returned a different view");
-      if (toolId === "claude" && snapshot.toolId !== toolId) {
+      if (toolId !== "codex" && snapshot.toolId !== toolId) {
         throw new AppError(409, "UPGRADE_AGENT_REQUIRED", "Agent 返回了不同工具的窗口，请升级 Agent");
       }
       attachment.epoch = snapshot.epoch;
@@ -369,6 +378,14 @@ export function registerExtensionHostRoutes(app: FastifyInstance, services: Gate
       } catch {
         fail(new AppError(400, "INVALID_EXTENSION_MESSAGE", "Invalid extension view message"));
         socket.close(transport ? 4400 : 1008, "Invalid extension view message");
+        return;
+      }
+      if (parsed.type === "port") {
+        if (!snapshot || toolId !== "antigravity") { socket.close(4400, "Port forwarding unavailable"); return; }
+        // No destination is accepted from the phone. The live extension selects its own hub.
+        void services.agents.notify(ownerId, serviceId, "extension.port", {
+          viewId, rendererId, epoch: snapshot.epoch, id: parsed.id, action: parsed.action, data: parsed.data,
+        }).catch(() => socket.terminate());
         return;
       }
       if (parsed.type === "ack") {
@@ -426,6 +443,7 @@ export function registerExtensionHostRoutes(app: FastifyInstance, services: Gate
       closed = true;
       clearInterval(heartbeat);
       services.agents.off("extension.view", onFrame);
+      if (toolId === "antigravity") services.agents.off("extension.port", onPort);
       services.agents.off("disconnected", onDisconnected);
       attachment.operations = attachment.operations.then(async () => {
         if (!attachment.superseded) {

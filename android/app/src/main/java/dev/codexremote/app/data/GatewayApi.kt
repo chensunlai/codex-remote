@@ -1,6 +1,7 @@
 package dev.codexremote.app.data
 
 import dev.codexremote.app.model.GatewayConfig
+import dev.codexremote.app.model.CodingTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +83,7 @@ class GatewayApi {
     @Volatile private var activeEndpoint: String? = null
     @Volatile private var configurationGeneration = 0L
     @Volatile private var toolCapabilityGeneration = -1L
+    @Volatile private var toolCapabilities = emptySet<String>()
     private val chatGeneration = AtomicLong()
     @Volatile private var chatSocket: WebSocket? = null
     @Volatile private var chatConnecting = false
@@ -316,15 +318,18 @@ class GatewayApi {
 
     /** Only successful Gateway capability checks are cached for this configuration. Agent checks stay live. */
     suspend fun ensureExtensionTool(toolId: String = "codex", force: Boolean = false) {
-        require(toolId == "codex" || toolId == "claude") { "尚不支持该工具" }
-        if (toolId == "codex" || !force && toolCapabilityGeneration == configurationGeneration) return
-        if (force) toolCapabilityGeneration = -1L
+        val tool = requireNotNull(CodingTool.fromId(toolId)) { "尚不支持该工具" }
+        if (tool == CodingTool.CODEX) return
         val generation = configurationGeneration
-        val capabilities = meta().optJSONArray("capabilities")
-        require(capabilities != null && (0 until capabilities.length()).any { capabilities.optString(it) == "extension-tools-v1" }) {
-            "请升级 Gateway 后使用 Claude Code"
+        val required = if (tool == CodingTool.ANTIGRAVITY) "antigravity-extension-host-v1" else "extension-tools-v1"
+        if (!force && toolCapabilityGeneration == generation && required in toolCapabilities) return
+        val capabilities = meta().optJSONArray("capabilities") ?: JSONArray()
+        val available = (0 until capabilities.length()).map { capabilities.optString(it) }.toSet()
+        if (generation == configurationGeneration) {
+            toolCapabilities = available
+            toolCapabilityGeneration = generation
         }
-        if (generation == configurationGeneration) toolCapabilityGeneration = generation
+        require(required in available) { "请升级 Gateway 后使用 ${tool.title}" }
     }
 
     private suspend fun extensionRequest(method: String, serviceId: String, action: String, toolId: String,
@@ -334,12 +339,12 @@ class GatewayApi {
             val query = if (method == "GET" && toolId != "codex") mapOf("toolId" to toolId) else emptyMap()
             val payload = if (method == "GET") null else (body ?: JSONObject()).also { if (toolId != "codex") it.put("toolId", toolId) }
             val result = data(request(method, "api/v3/services/$serviceId/extension/$action", payload, query)) as JSONObject
-            if (toolId == "claude" && action == "status") require(result.optString("toolId") == toolId) {
-                "请升级 Gateway 和该服务器的 Agent 后使用 Claude Code；当前服务未确认工具身份"
+            if (toolId != "codex" && action == "status") require(result.optString("toolId") == toolId) {
+                "请升级 Gateway 和该服务器的 Agent 后使用 ${CodingTool.title(toolId)}；当前服务未确认工具身份"
             }
             result
         } catch (error: GatewayException) {
-            if (error.code == "UPGRADE_AGENT_REQUIRED") throw GatewayException(error.statusCode, error.code, "请升级该服务器的 Agent 后使用${if (toolId == "claude") " Claude Code" else "此功能"}", error.details)
+            if (error.code == "UPGRADE_AGENT_REQUIRED") throw GatewayException(error.statusCode, error.code, "请升级该服务器的 Agent 后使用 ${CodingTool.title(toolId)}", error.details)
             throw error
         }
     }
@@ -375,7 +380,7 @@ class GatewayApi {
         serviceId: String, clientId: String, rendererId: String, workspace: String,
         after: Long, epoch: String?, listener: WebSocketListener, toolId: String = "codex",
     ): WebSocket {
-        require(toolId == "codex" || toolId == "claude") { "尚不支持该工具" }
+        require(CodingTool.fromId(toolId) != null) { "尚不支持该工具" }
         return openSocket(
             Request.Builder().url(url("api/v4/services/$serviceId/extension", buildMap {
                 put("clientId", clientId)
@@ -390,7 +395,7 @@ class GatewayApi {
 
     /** Runs on WebView's resource thread. Never exposes the Gateway token to page JavaScript. */
     internal fun extensionResource(serviceId: String, version: String, path: String, packageSha256: String? = null, toolId: String = "codex"): ByteArray {
-        require(toolId == "codex" || toolId == "claude") { "尚不支持该工具" }
+        require(CodingTool.fromId(toolId) != null) { "尚不支持该工具" }
         val current = requireNotNull(config) { "Gateway is not configured" }
         val target = requireEndpoint().ensureTrailingSlash().toHttpUrl().newBuilder()
             .addPathSegments("api/v3/services/$serviceId/extension/resource")

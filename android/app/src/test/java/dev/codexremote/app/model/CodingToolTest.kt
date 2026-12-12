@@ -25,6 +25,16 @@ class CodingToolTest {
         assertTrue(CodingTool.CLAUDE.supports(mac.copy(capabilities = setOf("claude-extension-host-v1", "terminal"))))
     }
 
+    @Test fun antigravityRequiresAnUpdatedHostAndIsIncludedInServerMode() {
+        val updated = linux.copy(capabilities = setOf("antigravity-extension-host-v1"))
+        assertFalse(CodingTool.ANTIGRAVITY.supports(linux))
+        assertFalse(CodingTool.ANTIGRAVITY.supports(updated.copy(platform = "win32")))
+        assertTrue(CodingTool.ANTIGRAVITY.supports(updated))
+        assertEquals(CodingTool.CODEX, CodingTool.CLAUDE.next(linux))
+        assertEquals(CodingTool.ANTIGRAVITY, CodingTool.CLAUDE.next(updated))
+        assertEquals(CodingTool.CODEX, CodingTool.ANTIGRAVITY.next(updated))
+    }
+
     @Test fun unknownToolsDoNotSilentlyUseCodex() {
         assertEquals(CodingTool.CLAUDE, CodingTool.fromId("claude"))
         assertNull(CodingTool.fromId("unknown"))

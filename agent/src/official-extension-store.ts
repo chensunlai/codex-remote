@@ -338,7 +338,10 @@ export async function queryLatestOfficialExtension(fetch: typeof globalThis.fetc
   const body = await response.json() as { results?: Array<{ extensions?: Array<{ publisher?: { publisherName?: string }; extensionName?: string; versions?: Array<{ version: string; targetPlatform?: string; properties?: Array<{ key: string; value: string }>; files?: Array<{ assetType: string; source: string }> }> }> }> };
   const extension = body.results?.[0]?.extensions?.[0];
   if (extension?.publisher?.publisherName?.toLowerCase() !== tool.publisher.toLowerCase() || extension.extensionName !== tool.name) throw new Error("官方扩展发布者身份不匹配");
-  const versions = (extension.versions ?? []).filter((entry) => entry.targetPlatform === target && !entry.properties?.some((property) => property.key === "Microsoft.VisualStudio.Code.PreRelease" && property.value.toLowerCase() === "true"));
+  // Google's universal VSIX installs the platform-specific agy backend itself.
+  const versions = (extension.versions ?? []).filter((entry) => (entry.targetPlatform === target ||
+    toolId === "antigravity" && (!entry.targetPlatform || entry.targetPlatform === "universal")) &&
+    !entry.properties?.some((property) => property.key === "Microsoft.VisualStudio.Code.PreRelease" && property.value.toLowerCase() === "true"));
   versions.sort((left, right) => compareVersion(right.version, left.version));
   const latest = requestedVersion ? versions.find(entry => entry.version === requestedVersion) : versions[0];
   const downloadUrl = latest?.files?.find((file) => file.assetType === "Microsoft.VisualStudio.Services.VSIXPackage")?.source;
