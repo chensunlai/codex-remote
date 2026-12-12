@@ -45,6 +45,24 @@ async function fixture() {
   return { root, host, api, events, original, modified, bytes, changes, decisions, open };
 }
 
+it("supports Claude startup subscriptions and log channel levels", async () => {
+  const { api, events } = await fixture();
+  const channel = api.window.createOutputChannel("Claude VSCode", { log: true });
+  for (const subscribe of [api.workspace.onDidChangeConfiguration, api.workspace.onDidChangeWorkspaceFolders,
+    api.workspace.onDidChangeNotebookDocument, api.window.onDidOpenTerminal, api.env.onDidChangeShell,
+    api.env.onDidChangeLogLevel, channel.onDidChangeLogLevel]) {
+    subscribe(() => {}).dispose();
+  }
+  expect(channel.logLevel).toBe(api.LogLevel.Info);
+  const input = api.window.tabGroups.activeTabGroup.activeTab?.input;
+  expect(input instanceof api.TabInputNotebook || input instanceof api.TabInputNotebookDiff).toBe(false);
+  api.languages.registerCodeActionsProvider("*", { provideCodeActions: () => [] },
+    { providedCodeActionKinds: [api.CodeActionKind.QuickFix] }).dispose();
+  expect(api.LogLevel.Error).toBeGreaterThan(channel.logLevel);
+  channel.error("activation failed");
+  expect(events.at(-1)).toMatchObject({ type: "log", level: "error", message: "[Claude VSCode] activation failed" });
+});
+
 it("opens a real public diff tab before resolving, approves through the registered command, and never writes the source", async () => {
   const f = await fixture();
   await f.open();

@@ -59,6 +59,10 @@ class RelativePattern { constructor(base, pattern) { this.baseUri = typeof base 
 class CodeLens { constructor(range, command) { this.range = range; this.command = command; } }
 class TabInputText { constructor(uri) { this.uri = uri; } }
 class TabInputCustom { constructor(uri, viewType) { this.uri = uri; this.viewType = viewType; } }
+class TabInputNotebook { constructor(uri, notebookType) { this.uri = uri; this.notebookType = notebookType; } }
+class TabInputNotebookDiff {
+  constructor(original, modified, notebookType) { this.original = original; this.modified = modified; this.notebookType = notebookType; }
+}
 class MarkdownString { constructor(value = '') { this.value = value; } appendText(value) { this.value += value; return this; } appendMarkdown(value) { this.value += value; return this; } }
 class ThemeColor { constructor(id) { this.id = id; } }
 class ThemeIcon { constructor(id, color) { this.id = id; this.color = color; } }
@@ -181,7 +185,8 @@ function createHost(options, send) {
   const dialogOptions = opts => ({ ...opts, ...(opts?.defaultUri ? { defaultUri: opts.defaultUri.toString() } : {}) });
   function outputChannel(name) {
     const log = (level, value) => send({ type: 'log', level, message: '[' + name + '] ' + String(value).slice(0, 8192) });
-    return { name, append: value => log('info', value), appendLine: value => log('info', value), replace: value => log('info', value),
+    return { name, logLevel: api.env.logLevel, onDidChangeLogLevel: noEvent,
+      append: value => log('info', value), appendLine: value => log('info', value), replace: value => log('info', value),
       clear() {}, show() {}, hide() {}, trace() {}, debug() {}, info: value => log('info', value), warn: value => log('warn', value), error: value => log('error', value), dispose() {} };
   }
   async function showInputBox(opts = {}, token) {
@@ -209,8 +214,9 @@ function createHost(options, send) {
   }
   const api = {
     version: '1.96.2', Disposable, EventEmitter, Uri, Position, Range, Selection, RelativePattern, CodeLens, TabInputText, TabInputCustom, MarkdownString, ThemeColor, ThemeIcon,
-    TabInputTextDiff: editor.TabInputTextDiff, TabInputWebview: editor.TabInputWebview,
+    TabInputTextDiff: editor.TabInputTextDiff, TabInputWebview: editor.TabInputWebview, TabInputNotebook, TabInputNotebookDiff,
     ExtensionMode: { Production: 1, Development: 2, Test: 3 }, UIKind: { Desktop: 1, Web: 2 },
+    LogLevel: { Off: 0, Trace: 1, Debug: 2, Info: 3, Warning: 4, Error: 5 },
     StatusBarAlignment: { Left: 1, Right: 2 }, ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
     EndOfLine: { LF: 1, CRLF: 2 }, TextDocumentChangeReason: { Undo: 1, Redo: 2 },
     FileChangeType: { Changed: 1, Created: 2, Deleted: 3 },
@@ -219,6 +225,7 @@ function createHost(options, send) {
     CommentThreadState: { Unresolved: 0, Resolved: 1 }, CommentThreadCollapsibleState: { Collapsed: 0, Expanded: 1 },
     ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 }, FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 },
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+    CodeActionKind: { QuickFix: { value: 'quickfix' } },
     DecorationRangeBehavior: { OpenOpen: 0, ClosedClosed: 1, OpenClosed: 2, ClosedOpen: 3 },
     ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
     ViewColumn: { Active: -1, Beside: -2, One: 1, Two: 2 }, TextEditorRevealType: { Default: 0 },
@@ -228,6 +235,8 @@ function createHost(options, send) {
       appName: 'Codex Remote', appRoot: path.dirname(options.extensionDirectory), language: options.language || 'zh-cn', remoteName: undefined,
       uriScheme: 'codex-remote', machineId: options.clientId, sessionId: options.hostId, isTelemetryEnabled: false,
       uiKind: 1, shell: process.env.SHELL || (process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'),
+      // Both settings are fixed for the lifetime of this host process.
+      onDidChangeShell: noEvent, logLevel: 3, onDidChangeLogLevel: noEvent,
       async asExternalUri(uri) {
         if (uri.scheme !== 'http' || !/^(127\.0\.0\.1|localhost):\d+$/.test(uri.authority) || !options.forwardAuthority) return uri;
         const port = Number(uri.authority.split(':')[1]);
@@ -271,7 +280,7 @@ function createHost(options, send) {
       onDidChangeTextDocument: editor.events.changed.event, onDidOpenTextDocument: editor.events.opened.event,
       onDidCloseTextDocument: editor.events.closed.event, onWillSaveTextDocument: editor.events.willSave.event,
       onDidSaveTextDocument: editor.events.saved.event, onWillRenameFiles: noEvent,
-      onDidSaveNotebookDocument: noEvent,
+      onDidChangeNotebookDocument: noEvent, onDidSaveNotebookDocument: noEvent,
       createFileSystemWatcher(pattern, ignoreCreateEvents = false, ignoreChangeEvents = false, ignoreDeleteEvents = false) {
         const created = new EventEmitter(), changed = new EventEmitter(), deleted = new EventEmitter();
         const base = pattern?.baseUri?.fsPath || options.workspace;
@@ -320,7 +329,7 @@ function createHost(options, send) {
       activeColorTheme: { kind: 2 }, onDidChangeActiveColorTheme: noEvent,
       onDidChangeWindowState: windowChanged.event, onDidChangeActiveTextEditor: editor.events.activeChanged.event,
       onDidChangeVisibleTextEditors: editor.events.visibleChanged.event, onDidChangeTextEditorSelection: noEvent,
-      onDidChangeTerminalShellIntegration: noEvent, onDidCloseTerminal: noEvent, onDidChangeActiveTerminal: noEvent,
+      onDidChangeTerminalShellIntegration: noEvent, onDidOpenTerminal: noEvent, onDidCloseTerminal: noEvent, onDidChangeActiveTerminal: noEvent,
       visibleNotebookEditors: [], onDidChangeActiveNotebookEditor: noEvent, onDidChangeTextEditorVisibleRanges: noEvent,
       onDidStartTerminalShellExecution: noEvent, onDidEndTerminalShellExecution: noEvent,
       createOutputChannel: outputChannel,
@@ -356,7 +365,8 @@ function createHost(options, send) {
       async withProgress(_opts, callback) { return callback({ report() {} }, { isCancellationRequested: false, onCancellationRequested: noEvent }); },
     },
     extensions: { getExtension(id) { return id.toLowerCase() === extension.id.toLowerCase() ? extension : undefined; }, all: [extension], onDidChange: noEvent },
-    languages: { getDiagnostics: () => [], onDidChangeDiagnostics: noEvent, registerCodeLensProvider: () => new Disposable() },
+    languages: { getDiagnostics: () => [], onDidChangeDiagnostics: noEvent,
+      registerCodeLensProvider: () => new Disposable(), registerCodeActionsProvider: () => new Disposable() },
     comments: { createCommentController(id, label) {
       const threads = new Set();
       return { id, label, createCommentThread(uri, range, comments) {
