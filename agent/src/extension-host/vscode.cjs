@@ -92,6 +92,8 @@ function createHost(options, send) {
   const windowChanged = new EventEmitter();
   const views = new Map();
   const providers = new Map();
+  const customEditors = new Map();
+  const customPanels = new Map();
   const commands = new Map();
   const contexts = new Map();
   const panelSerializers = new Map();
@@ -176,6 +178,33 @@ function createHost(options, send) {
   };
   const editor = createEditorHost({ Uri, Position, Range, Selection, Disposable, EventEmitter, fileSystem, send, commands, contexts, manifest });
   const openTextDocument = editor.openTextDocument;
+  async function openWith(uri, viewType) {
+    const provider = customEditors.get(viewType);
+    if (!provider?.openCustomDocument || !provider.resolveCustomEditor) throw new Error('Unsupported custom editor: ' + viewType);
+    const key = JSON.stringify([viewType, uri.toString()]);
+    const existing = customPanels.get(key);
+    if (existing) { existing.reveal(); return; }
+    const panel = makeWebview(key, 'panel');
+    panel.viewType = viewType;
+    panel.viewColumn = 1;
+    customPanels.set(key, panel);
+    const token = { isCancellationRequested: false, onCancellationRequested: noEvent };
+    let document;
+    panel.onDidDispose(() => {
+      token.isCancellationRequested = true;
+      customPanels.delete(key);
+      document?.dispose();
+    });
+    try {
+      document = await provider.openCustomDocument(uri, {}, token);
+      if (token.isCancellationRequested) { document.dispose(); return; }
+      editor.addCustomTab(panel, new TabInputCustom(uri, viewType));
+      await surfaceContext.run(panel.surfaceId, () => provider.resolveCustomEditor(document, panel, token));
+    } catch (error) {
+      panel.dispose();
+      throw error;
+    }
+  }
   function noEvent() { return new Disposable(); }
   async function message(method, text, ...items) {
     const actions = items.filter(item => typeof item === 'string' || item?.title);
@@ -253,6 +282,7 @@ function createHost(options, send) {
         if (commands.has(id)) return commands.get(id)(...args);
         if (id === 'setContext') { contexts.set(args[0], args[1]); return undefined; }
         if (id === 'vscode.diff') return editor.openDiff(...args);
+        if (id === 'vscode.openWith') return openWith(...args);
         if (id === 'vscode.open') return args[0]?.scheme === 'file' ? ask('openFile', { path: args[0].fsPath }) : ask('openExternal', { url: args[0].toString() });
         if (id === 'vscode.openFolder' || id === 'workbench.action.showCommands') throw new Error('This editor command is unavailable in Codex Remote');
         if (id.endsWith('.focus')) { for (const view of views.values()) view.show(); return undefined; }
@@ -337,7 +367,12 @@ function createHost(options, send) {
       setStatusBarMessage() { return new Disposable(); },
       registerWebviewViewProvider(id, provider) { providers.set(id, provider); return new Disposable(() => providers.delete(id)); },
       registerWebviewPanelSerializer(id, serializer) { panelSerializers.set(id, serializer); return new Disposable(() => panelSerializers.delete(id)); },
-      registerCustomEditorProvider() { return new Disposable(); }, registerUriHandler() { return new Disposable(); },
+      registerCustomEditorProvider(id, provider) {
+        if (customEditors.has(id)) throw new Error('Custom editor already registered: ' + id);
+        customEditors.set(id, provider);
+        return new Disposable(() => customEditors.delete(id));
+      },
+      registerUriHandler() { return new Disposable(); },
       createWebviewPanel(id, title, showOptions, webviewOptions) {
         const panel = makeWebview(id + ':' + randomUUID(), 'panel');
         panel.title = title;

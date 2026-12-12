@@ -170,6 +170,15 @@ function createEditorHost({ Uri, Position, Range, Selection, Disposable, EventEm
     // The extension locates the tab after this command resolves, then awaits its
     // own approval events. Resolving only on user input would deadlock that flow.
   }
+  function addCustomTab(panel, input) {
+    const tab = { id: panel.surfaceId, get label() { return panel.title; }, input, group,
+      isActive: false, isDirty: false, isPinned: true, isPreview: false };
+    const closed = tabsChanged.event(event => { if (event.closed.includes(tab)) panel.dispose(); });
+    panel.onDidDispose(() => { closed.dispose(); void closeTabs(tab); });
+    group.tabs.push(tab);
+    focus(tab);
+    tabsChanged.fire({ opened: [tab], changed: [], closed: [] });
+  }
   async function closeTabs(input) {
     for (const tab of Array.isArray(input) ? input : [input]) {
       if (!group.tabs.includes(tab)) continue;
@@ -210,7 +219,7 @@ function createEditorHost({ Uri, Position, Range, Selection, Disposable, EventEm
     // Do not remove it here: its initial 100 ms discovery poll may still run.
   }
   return {
-    fs, openTextDocument, openDiff, action, hasPreview: id => previews.has(id),
+    fs, openTextDocument, openDiff, addCustomTab, action, hasPreview: id => previews.has(id),
     TabInputTextDiff, TabInputWebview,
     registerFileSystemProvider: (scheme, value, options) => registerProvider(fileProviders, scheme, value, options),
     registerTextDocumentContentProvider: (scheme, value) => registerProvider(contentProviders, scheme, value),

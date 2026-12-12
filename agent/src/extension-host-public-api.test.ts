@@ -63,6 +63,52 @@ it("supports Claude startup subscriptions and log channel levels", async () => {
   expect(events.at(-1)).toMatchObject({ type: "log", level: "error", message: "[Claude VSCode] activation failed" });
 });
 
+it("opens settings with the registered custom editor, reuses its panel and disposes the document on close", async () => {
+  const { api, host, events } = await fixture();
+  const uri = Uri.parse("settings://global?targetScreen=Account");
+  let disposed = 0;
+  const registration = api.window.registerCustomEditorProvider("test.settings", {
+    openCustomDocument: (value: unknown) => ({ uri: value, dispose() { disposed++; } }),
+    resolveCustomEditor(document: any, panel: any) {
+      expect(document.uri).toBe(uri);
+      panel.title = "Settings";
+      panel.webview.html = "<html>Settings</html>";
+      panel.webview.onDidReceiveMessage((message: unknown) => panel.webview.postMessage(message));
+    },
+  });
+  const open = () => api.commands.executeCommand("vscode.openWith", uri, "test.settings", { preview: false });
+  await open(); await open();
+  const group = api.window.tabGroups.activeTabGroup;
+  expect(group.tabs).toHaveLength(1);
+  expect(group.activeTab.input).toBeInstanceOf(api.TabInputCustom);
+  expect(group.activeTab.input.uri).toBe(uri);
+  const html = events.filter(event => event.type === "html");
+  expect(html).toHaveLength(1);
+  const id = html[0].surfaceId;
+  expect(id).not.toBe("main");
+  host.receive("ping", id);
+  expect(events.at(-1)).toMatchObject({ type: "message", surfaceId: id, message: "ping" });
+  host.closeSurface(id);
+  expect(group.tabs).toHaveLength(0);
+  expect(disposed).toBe(1);
+  await open();
+  await api.window.tabGroups.close(group.activeTab);
+  expect(disposed).toBe(2);
+  registration.dispose();
+  await expect(open()).rejects.toThrow(/Unsupported custom editor/);
+});
+
+it("closes a failed custom editor without leaving a blank panel", async () => {
+  const { api, events } = await fixture();
+  api.window.registerCustomEditorProvider("broken", {
+    openCustomDocument: () => ({ dispose() {} }),
+    resolveCustomEditor: async () => { throw new Error("render failed"); },
+  });
+  await expect(api.commands.executeCommand("vscode.openWith", Uri.parse("settings://global"), "broken")).rejects.toThrow("render failed");
+  expect(api.window.tabGroups.activeTabGroup.tabs).toHaveLength(0);
+  expect(events.at(-1).payload.action).toBe("close");
+});
+
 it("opens a real public diff tab before resolving, approves through the registered command, and never writes the source", async () => {
   const f = await fixture();
   await f.open();
