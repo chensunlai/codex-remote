@@ -4,6 +4,8 @@
 
 <h1 align="center">Codex Remote</h1>
 
+> **近期更新 · 2026-12-12**　现已支持 [Google Antigravity](docs/assets/screenshots/antigravity-home.jpg)，可在工作页新建 Antigravity 窗口。
+
 在 Android 上使用 Codex、Claude Code 和 Google Antigravity 的官方 VS Code 插件。**直接运行官方 `extension.js` 并加载官方聊天界面，不重写会话、模型选择、审批或多端协调逻辑。**
 
 **拥有与官方几乎完全一致的丝滑使用体验，包括使用中转、可选模型配置、审批等等功能；甚至可以与 Vscode 一起协作、实时同步消息和状态**
@@ -20,8 +22,9 @@ Codex Remote 在服务器上提供实现 VS Code API 的扩展宿主并加载官
 </p>
 
 <p align="center">
-  <a href="docs/assets/screenshots/welcome-dark.jpg"><img src="docs/assets/screenshots/welcome-dark.jpg" alt="深色欢迎页" width="24%"></a>
-  <a href="docs/assets/screenshots/welcome-light.jpg"><img src="docs/assets/screenshots/welcome-light.jpg" alt="浅色欢迎页" width="24%"></a>
+  <a href="docs/assets/screenshots/welcome-dark.jpg"><img src="docs/assets/screenshots/welcome-dark.jpg" alt="深色欢迎页" width="29%"></a>
+  <a href="docs/assets/screenshots/welcome-light.jpg"><img src="docs/assets/screenshots/welcome-light.jpg" alt="浅色欢迎页" width="29%"></a>
+  <a href="docs/assets/screenshots/antigravity-home.jpg"><img src="docs/assets/screenshots/antigravity-home.jpg" alt="Google Antigravity 聊天首页" width="29%"></a>
 </p>
 
 ## 主要功能
