@@ -83,6 +83,26 @@ class UiPreferencesInstrumentedTest {
     }
 
     @Test
+    fun independentToolZoomAndNewlinePersistAcrossToggles() {
+        val context = isolatedContext()
+        val preferences = UiPreferences(context)
+        assertFalse(preferences.antigravityNewline)
+        assertFalse(preferences.toolZoom.enabled)
+        preferences.antigravityNewline = true
+        preferences.setToolZoom(preferences.toolZoom.copy(enabled = true,
+            percentages = mapOf("antigravity" to 80, "claude" to 110)))
+        val saved = UiPreferences(context).toolZoom
+        assertEquals(1f, saved.scale("codex"), 0.001f)
+        assertEquals(1.1f, saved.scale("claude"), 0.001f)
+        assertEquals(0.8f, saved.scale("antigravity"), 0.001f)
+        preferences.setToolZoom(saved.copy(enabled = false))
+        val reopened = UiPreferences(context)
+        assertEquals(1f, reopened.toolZoom.scale("antigravity"), 0.001f)
+        assertEquals(80, reopened.toolZoom.percent("antigravity"))
+        assertTrue(reopened.antigravityNewline)
+    }
+
+    @Test
     fun persistsAndNormalizesFontScale() {
         val context = isolatedContext()
 

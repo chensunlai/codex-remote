@@ -102,6 +102,8 @@ fun SettingsScreen(state: AppState, viewModel: MainViewModel) {
                         onCustomWindowLimitChange = viewModel::setCustomWindowLimit, onMaxChatPagesChange = viewModel::setMaxChatPages,
                         onCustomCacheLimitChange = viewModel::setCustomCacheLimit, onResourceCacheBytesChange = viewModel::setResourceCacheBytes,
                         windowMode = state.windowMode, onWindowModeChange = viewModel::setWindowMode,
+                        toolZoom = state.toolZoom, onToolZoomChange = viewModel::setToolZoom,
+                        antigravityNewline = state.antigravityNewline, onAntigravityNewlineChange = viewModel::setAntigravityNewline,
                         serverExperiment = {
                             state.services.firstOrNull { it.id == state.selectedServiceId }?.let { service ->
                                 key(state.gatewayConfig, service.id) {

@@ -26,6 +26,7 @@ import dev.codexremote.app.data.parseFiles
 import dev.codexremote.app.data.parseServices
 import dev.codexremote.app.data.joinRemotePath
 import dev.codexremote.app.model.CodingTool
+import dev.codexremote.app.model.ToolZoom
 import dev.codexremote.app.model.AppState
 import dev.codexremote.app.model.AppTheme
 import dev.codexremote.app.model.FilePreview
@@ -85,6 +86,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return AppState(
             configured = config != null, gatewayConfig = config,
             fontScale = uiPreferences.fontScale, maxChatPages = uiPreferences.maxChatPages,
+            toolZoom = uiPreferences.toolZoom,
+            antigravityNewline = uiPreferences.antigravityNewline,
             windowMode = uiPreferences.windowMode,
             customWindowLimit = uiPreferences.customWindowLimit, customCacheLimit = uiPreferences.customCacheLimit,
             resourceCacheBytes = uiPreferences.resourceCacheBytes,
@@ -229,6 +232,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun clearError() { _state.update { it.copy(error = null) } }
     fun updateFontScale(value: Float) { _state.update { it.copy(fontScale = uiPreferences.setFontScale(value)) } }
+
+    fun setToolZoom(value: ToolZoom) {
+        uiPreferences.setToolZoom(value)
+        _state.update { it.copy(toolZoom = value) }
+    }
+
+    fun setAntigravityNewline(value: Boolean) {
+        uiPreferences.antigravityNewline = value
+        _state.update { it.copy(antigravityNewline = value) }
+    }
     fun setMaxChatPages(value: Int) { _state.update { it.copy(maxChatPages = uiPreferences.setMaxChatPages(value)) } }
     fun setWindowMode(value: Boolean) {
         uiPreferences.setWindowMode(value)

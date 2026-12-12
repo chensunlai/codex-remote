@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.core.graphics.withSave
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** Native trackpad input. The page, its elements and its input handlers remain untouched. */
 internal class MouseModeWebViewContainer(context: Context, val webView: WebView) : FrameLayout(context) {
@@ -63,7 +64,34 @@ internal class MouseModeWebViewContainer(context: Context, val webView: WebView)
             invalidate()
         }
 
-    init { addView(webView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)) }
+    init {
+        webView.pivotX = 0f
+        webView.pivotY = 0f
+        addView(webView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    var pageScale = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            webView.scaleX = value
+            webView.scaleY = value
+            requestLayout()
+        }
+
+    // Lay out a larger viewport when zoomed out, then fit it back into the native container.
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (pageScale == 1f || MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.EXACTLY ||
+            MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
+        }
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        webView.measure(MeasureSpec.makeMeasureSpec((width / pageScale).roundToInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec((height / pageScale).roundToInt(), MeasureSpec.EXACTLY))
+        setMeasuredDimension(width, height)
+    }
 
     private fun canInteract() = mouseModeEnabled && isAttachedToWindow && visibleToUser && isShown &&
         windowFocused && hasWindowFocus() && !accessibility.isTouchExplorationEnabled
@@ -253,7 +281,8 @@ internal class MouseModeWebViewContainer(context: Context, val webView: WebView)
         val now = SystemClock.uptimeMillis()
         val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_MOUSE }
         val coords = MotionEvent.PointerCoords().apply {
-            this.x = x; this.y = y
+            // Direct dispatch bypasses ViewGroup's inverse transform for native touch events.
+            this.x = x / pageScale; this.y = y / pageScale
             setAxisValue(MotionEvent.AXIS_HSCROLL, horizontal); setAxisValue(MotionEvent.AXIS_VSCROLL, vertical)
         }
         val event = MotionEvent.obtain(now, now, action, 1, arrayOf(properties), arrayOf(coords),
@@ -270,7 +299,8 @@ internal class MouseModeWebViewContainer(context: Context, val webView: WebView)
         val properties = MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER }
         for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val coords = MotionEvent.PointerCoords().apply {
-                x = cursorX; y = cursorY; pressure = if (action == MotionEvent.ACTION_DOWN) 1f else 0f; size = 1f
+                x = cursorX / pageScale; y = cursorY / pageScale
+                pressure = if (action == MotionEvent.ACTION_DOWN) 1f else 0f; size = 1f
             }
             val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, arrayOf(properties), arrayOf(coords),
                 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)

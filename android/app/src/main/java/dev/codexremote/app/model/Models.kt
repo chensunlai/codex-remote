@@ -78,12 +78,25 @@ data class WorkspaceWindow(
     val toolId: String = "codex",
 )
 
+data class ToolZoom(val enabled: Boolean = false, val percentages: Map<String, Int> = emptyMap()) {
+    fun percent(toolId: String) = (percentages[toolId] ?: 100).coerceIn(MIN, MAX)
+    fun scale(toolId: String) = if (enabled) percent(toolId) / 100f else 1f
+
+    companion object {
+        const val MIN = 70
+        const val MAX = 130
+        const val STEP = 5
+    }
+}
+
 data class AppState(
     val allowHttp: Boolean = false,
     val multipleEndpoints: Boolean = false,
     val configured: Boolean = false,
     val gatewayConfig: GatewayConfig? = null,
     val fontScale: Float = 1f,
+    val toolZoom: ToolZoom = ToolZoom(),
+    val antigravityNewline: Boolean = false,
     val maxChatPages: Int = 5,
     val windowMode: Boolean = true,
     val customWindowLimit: Boolean = false,

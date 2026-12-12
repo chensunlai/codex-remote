@@ -16,10 +16,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +36,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.codexremote.app.data.UiPreferences
+import dev.codexremote.app.model.CodingTool
+import dev.codexremote.app.model.ToolZoom
+import kotlin.math.roundToInt
 
 @Composable
 internal fun ExperimentalSettings(
@@ -51,11 +56,15 @@ internal fun ExperimentalSettings(
     onResourceCacheBytesChange: (Long) -> Unit = {},
     windowMode: Boolean = true,
     onWindowModeChange: (Boolean) -> Unit = {},
+    toolZoom: ToolZoom = ToolZoom(),
+    onToolZoomChange: (ToolZoom) -> Unit = {},
+    antigravityNewline: Boolean = false,
+    onAntigravityNewlineChange: (Boolean) -> Unit = {},
     serverExperiment: (@Composable () -> Unit)? = null,
 ) {
     var opened by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val activeCount = listOf(http, multiple, !windowMode, customWindowLimit, customCacheLimit).count { it }
+    val activeCount = listOf(http, multiple, !windowMode, customWindowLimit, customCacheLimit, toolZoom.enabled, antigravityNewline).count { it }
     Surface(
         onClick = { opened = true }, enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
@@ -76,7 +85,7 @@ internal fun ExperimentalSettings(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("实验性功能", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
                 Text(
-                    if (activeCount == 0) "连接方式、窗口与资源缓存" else "已开启 $activeCount 项 · 连接与性能调节",
+                    if (activeCount == 0) "连接方式、界面缩放、窗口与缓存" else "已开启 $activeCount 项 · 连接、显示与性能",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                 )
             }
@@ -95,6 +104,37 @@ internal fun ExperimentalSettings(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("按需开启，修改后自动保存。", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 serverExperiment?.invoke()
+                ExperimentSwitch(
+                    CodexIcons.Search, "界面缩放", "分别调整各工具的聊天界面。关闭后恢复 100%，保留已设比例。",
+                    toolZoom.enabled, enabled,
+                    control = {
+                        if (toolZoom.enabled) Column {
+                            CodingTool.entries.forEach { tool ->
+                                val percent = toolZoom.percent(tool.id)
+                                fun change(value: Int) = onToolZoomChange(toolZoom.copy(
+                                    percentages = toolZoom.percentages + (tool.id to value)))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CodingToolIcon(tool.id)
+                                    Text(tool.label, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                                    TextButton(onClick = { change(100) }, enabled = enabled,
+                                        modifier = Modifier.semantics { contentDescription = "重置 ${tool.label} 缩放" }) {
+                                        Text("$percent%")
+                                    }
+                                }
+                                Slider(value = percent.toFloat(), enabled = enabled,
+                                    onValueChange = { change((it / ToolZoom.STEP).roundToInt() * ToolZoom.STEP) },
+                                    valueRange = ToolZoom.MIN.toFloat()..ToolZoom.MAX.toFloat(),
+                                    steps = (ToolZoom.MAX - ToolZoom.MIN) / ToolZoom.STEP - 1,
+                                    modifier = Modifier.semantics { contentDescription = "${tool.label} 界面缩放" })
+                            }
+                        }
+                    },
+                    onChange = { onToolZoomChange(toolZoom.copy(enabled = it)) },
+                )
+                ExperimentSwitch(
+                    CodexIcons.Message, "Antigravity 回车换行", "在聊天输入框中，软键盘回车只换行，点发送按钮提交消息。",
+                    antigravityNewline, enabled, onChange = onAntigravityNewlineChange,
+                )
                 ExperimentSwitch(
                     CodexIcons.LockOpen, "允许 HTTP 网关", "连接使用 HTTP 的网关。仅用于可信网络，令牌和会话会以明文传输。", http, enabled,
                 ) { onChange(it, multiple) }

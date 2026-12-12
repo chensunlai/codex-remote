@@ -297,10 +297,11 @@ fun OfficialChatScreen(state: AppState, viewModel: MainViewModel, window: Worksp
             if (installedVersion != null) {
                 key(scopeKey, installedVersion, workspace, rendererGeneration, state.windowRevisions[window.id]) {
                     OfficialWebView(scopeKey, window.id, service.id, service.home ?: "/", workspace,
-                        state.theme, state.fontScale, visible, mouseMode, viewModel, { status = it },
+                        state.theme, state.fontScale, state.toolZoom.scale(window.toolId), visible, mouseMode, viewModel, { status = it },
                         { rendererGeneration += 1; status = "页面已退出，正在恢复连接" },
                         { panelBack = it }, menu || chooseWorkspace || applyConfirmation || restartConfirmation || renaming || closing || pendingWorkspace != null || restarting,
                         Modifier.weight(1f), onWebViewRetainedChanged, window.id, frontendScope(config, service.id, window.toolId), toolId = window.toolId,
+                        antigravityNewline = state.antigravityNewline && window.toolId == CodingTool.ANTIGRAVITY.id,
                         onUpdateReady = { updateNotice++ })
                 }
             } else if (!busy) Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -387,10 +388,10 @@ private data class HostNotification(val method: String, val params: JSONObject, 
 @Composable
 private fun OfficialWebView(
     scope: String, clientId: String, serviceId: String, home: String, workspace: String,
-    theme: AppTheme, fontScale: Float, visible: Boolean, mouseMode: Boolean, viewModel: MainViewModel,
+    theme: AppTheme, fontScale: Float, pageScale: Float, visible: Boolean, mouseMode: Boolean, viewModel: MainViewModel,
     onStatus: (String?) -> Unit, onRendererGone: () -> Unit, onPanelBackChanged: ((() -> Unit)?) -> Unit,
     nativeModalOpen: Boolean, modifier: Modifier, onWebViewRetainedChanged: (Boolean) -> Unit,
-    windowId: String, resourceScope: String, toolId: String, onUpdateReady: () -> Unit,
+    windowId: String, resourceScope: String, toolId: String, antigravityNewline: Boolean, onUpdateReady: () -> Unit,
 ) {
     val context = LocalContext.current
     val pointerContainers = remember { mutableStateMapOf<String, MouseModeWebViewContainer>() }
@@ -493,16 +494,16 @@ private fun OfficialWebView(
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            OfficialSurfaceWebView(session, "main", serviceId, theme, fontScale, visible && panels.isEmpty(), mouseMode && !modalOpen,
+            OfficialSurfaceWebView(session, "main", serviceId, theme, fontScale, pageScale, visible && panels.isEmpty(), mouseMode && !modalOpen,
                 confirmation, viewModel, onStatus, onRendererGone, {
                     if (it == null) pointerContainers.remove("main") else pointerContainers["main"] = it
-                })
+                }, softEnter = antigravityNewline)
             panels.forEachIndexed { index, panel -> key(panel.id) {
                 if (panel.kind == "diff") {
                     if (visible && index == panels.lastIndex) androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                         OfficialDiffPane(panel) { session.surfaceAction(panel.id, it) }
                     }
-                } else OfficialSurfaceWebView(session, panel.id, serviceId, theme, fontScale, visible && index == panels.lastIndex, mouseMode && !modalOpen,
+                } else OfficialSurfaceWebView(session, panel.id, serviceId, theme, fontScale, pageScale, visible && index == panels.lastIndex, mouseMode && !modalOpen,
                         confirmation, viewModel, onStatus, onRendererGone, { if (it == null) pointerContainers.remove(panel.id) else pointerContainers[panel.id] = it })
             } }
         }
@@ -546,9 +547,9 @@ private fun OfficialWebView(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun OfficialSurfaceWebView(session: OfficialChatSession, surfaceId: String, serviceId: String,
-    theme: AppTheme, fontScale: Float, visible: Boolean, mouseMode: Boolean, confirmation: OfficialSettingsConfirmation,
+    theme: AppTheme, fontScale: Float, pageScale: Float, visible: Boolean, mouseMode: Boolean, confirmation: OfficialSettingsConfirmation,
     viewModel: MainViewModel, onStatus: (String?) -> Unit, onRendererGone: () -> Unit,
-    onPointerContainerChanged: (MouseModeWebViewContainer?) -> Unit) {
+    onPointerContainerChanged: (MouseModeWebViewContainer?) -> Unit, softEnter: Boolean = false) {
     val context = LocalContext.current
     val effectiveFontScale = fontScale * LocalDensity.current.fontScale
     val currentTheme by rememberUpdatedState(theme)
@@ -574,7 +575,7 @@ private fun OfficialSurfaceWebView(session: OfficialChatSession, surfaceId: Stri
         browser?.let { session.detachSurface(surfaceId, it); it.destroy() }
     } }
     AndroidView(modifier = Modifier.fillMaxSize(), factory = {
-        MouseModeWebViewContainer(context, WebView(context).apply {
+        MouseModeWebViewContainer(context, ChatWebView(context).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             browser = this
             setBackgroundColor(background)
@@ -669,6 +670,8 @@ private fun OfficialSurfaceWebView(session: OfficialChatSession, surfaceId: Stri
         }).also { pointerContainer = it; onPointerContainerChanged(it) }
     }, update = { container ->
         val webView = container.webView
+        (webView as ChatWebView).softEnter = softEnter
+        container.pageScale = pageScale
         container.setCursorColors(cursorForeground, background)
         container.mouseModeEnabled = mouseMode && visible
         if (!visible && webView.hasFocus()) webView.clearFocus()

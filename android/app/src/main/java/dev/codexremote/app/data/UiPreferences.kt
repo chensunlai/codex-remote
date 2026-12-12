@@ -3,6 +3,8 @@ package dev.codexremote.app.data
 import android.content.Context
 import androidx.core.content.edit
 import dev.codexremote.app.model.AppTheme
+import dev.codexremote.app.model.CodingTool
+import dev.codexremote.app.model.ToolZoom
 import kotlin.math.roundToInt
 
 class UiPreferences(context: Context) {
@@ -13,6 +15,9 @@ class UiPreferences(context: Context) {
     val windowMode: Boolean get() = !preferences.getBoolean("legacy_server_mode", false)
     val customWindowLimit: Boolean get() = preferences.getBoolean("custom_window_limit", false)
     val customCacheLimit: Boolean get() = preferences.getBoolean("custom_cache_limit", false)
+    var antigravityNewline: Boolean
+        get() = preferences.getBoolean("antigravity_newline", false)
+        set(value) { preferences.edit { putBoolean("antigravity_newline", value) } }
     val maxChatPages: Int get() = preferences.getInt("max_chat_pages", DEFAULT_MAX_CHAT_PAGES)
         .coerceIn(MIN_CHAT_PAGES, MAX_CHAT_PAGES)
     val resourceCacheBytes: Long get() = preferences.getLong("resource_cache_bytes", DEFAULT_RESOURCE_CACHE_BYTES)
@@ -48,6 +53,17 @@ class UiPreferences(context: Context) {
 
     val fontScale: Float
         get() = normalize(preferences.getFloat(FONT_SCALE, DEFAULT_FONT_SCALE))
+
+    val toolZoom: ToolZoom
+        get() = ToolZoom(preferences.getBoolean("tool_zoom_enabled", false),
+            CodingTool.entries.associate { it.id to preferences.getInt("tool_zoom_" + it.id, 100) })
+
+    fun setToolZoom(value: ToolZoom) {
+        preferences.edit {
+            putBoolean("tool_zoom_enabled", value.enabled)
+            CodingTool.entries.forEach { putInt("tool_zoom_" + it.id, value.percent(it.id)) }
+        }
+    }
 
     val theme: AppTheme
         get() = AppTheme.entries.firstOrNull { it.id == preferences.getString(THEME, null) } ?: AppTheme.DARK

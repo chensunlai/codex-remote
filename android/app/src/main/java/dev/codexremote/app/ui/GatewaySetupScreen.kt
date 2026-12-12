@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.codexremote.app.model.GatewayConfig
+import dev.codexremote.app.model.ToolZoom
 import dev.codexremote.app.data.UiPreferences
 
 @Composable
@@ -56,6 +57,10 @@ fun GatewaySetupScreen(
     onResourceCacheBytesChange: (Long) -> Unit = {},
     windowMode: Boolean = true,
     onWindowModeChange: (Boolean) -> Unit = {},
+    toolZoom: ToolZoom = ToolZoom(),
+    onToolZoomChange: (ToolZoom) -> Unit = {},
+    antigravityNewline: Boolean = false,
+    onAntigravityNewlineChange: (Boolean) -> Unit = {},
 ) {
     Box(
         Modifier
@@ -79,7 +84,9 @@ fun GatewaySetupScreen(
             ExperimentalSettings(allowHttp, multipleEndpoints, !loading, onExperiments,
                 customWindowLimit, maxChatPages, customCacheLimit, resourceCacheBytes,
                 onCustomWindowLimitChange, onMaxChatPagesChange, onCustomCacheLimitChange, onResourceCacheBytesChange,
-                windowMode = windowMode, onWindowModeChange = onWindowModeChange)
+                windowMode = windowMode, onWindowModeChange = onWindowModeChange,
+                toolZoom = toolZoom, onToolZoomChange = onToolZoomChange,
+                antigravityNewline = antigravityNewline, onAntigravityNewlineChange = onAntigravityNewlineChange)
         }
     }
 }

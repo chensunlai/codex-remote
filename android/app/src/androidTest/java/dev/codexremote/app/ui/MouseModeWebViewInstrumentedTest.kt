@@ -3,6 +3,9 @@ package dev.codexremote.app.ui
 import android.annotation.SuppressLint
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -33,6 +36,49 @@ class MouseModeWebViewInstrumentedTest {
 
     private val host = AtomicReference<MouseModeWebViewContainer>()
     private val loads = AtomicInteger()
+
+    @Test
+    fun softEnterChangesOnlyPlainImeEnterAndSingleNewlines() {
+        showFixture()
+        compose.runOnUiThread {
+            val keys = mutableListOf<KeyEvent>()
+            val text = mutableListOf<String>()
+            val target = object : BaseInputConnection(host.get().webView, true) {
+                override fun sendKeyEvent(event: KeyEvent): Boolean = keys.add(event)
+                override fun commitText(value: CharSequence?, position: Int): Boolean = text.add(value.toString())
+            }
+            var enabled = true
+            val input = NewlineConnection(target) { enabled }
+            input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            input.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            input.commitText("\n", 1)
+            input.performEditorAction(EditorInfo.IME_ACTION_SEND)
+            assertEquals(6, keys.size)
+            assertTrue(keys.all { it.isShiftPressed && it.keyCode == KeyEvent.KEYCODE_ENTER })
+            input.commitText("中文\n原文", 1)
+            input.sendKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0, KeyEvent.META_CTRL_ON))
+            assertTrue(keys.last().isCtrlPressed && !keys.last().isShiftPressed)
+            enabled = false
+            input.commitText("\n", 1)
+            assertEquals(listOf("中文\n原文", "\n"), text)
+        }
+    }
+
+    @Test
+    fun scalingChangesTheViewportAndKeepsThePointerAlignedWithoutReloading() {
+        showFixture()
+        val container = host.get()
+        compose.runOnUiThread { container.pageScale = .8f }
+        compose.waitUntil(10_000) { abs(container.width - container.webView.width * .8f) <= 1f }
+        setMouseMode(true)
+        val browser = container.webView as RecordingWebView
+        drag(dragDistance(), 0f)
+        assertMouseEvent(browser, MotionEvent.ACTION_HOVER_MOVE, 0,
+            Point((container.width / 2f + dragDistance()) / .8f, container.height / 2f / .8f))
+        compose.runOnUiThread { container.pageScale = 1f }
+        compose.waitUntil(10_000) { container.width == container.webView.width }
+        assertEquals(1, loads.get())
+    }
 
     @Test
     fun mediaGatedAttachmentCanBeRemovedWithATrackpadTapWithoutFocusNavigation() {

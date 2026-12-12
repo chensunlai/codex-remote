@@ -117,6 +117,8 @@ fun CodexRemoteApp(state: AppState, viewModel: MainViewModel) {
             onCustomWindowLimitChange = viewModel::setCustomWindowLimit, onMaxChatPagesChange = viewModel::setMaxChatPages,
             onCustomCacheLimitChange = viewModel::setCustomCacheLimit, onResourceCacheBytesChange = viewModel::setResourceCacheBytes,
             windowMode = state.windowMode, onWindowModeChange = viewModel::setWindowMode,
+            toolZoom = state.toolZoom, onToolZoomChange = viewModel::setToolZoom,
+            antigravityNewline = state.antigravityNewline, onAntigravityNewlineChange = viewModel::setAntigravityNewline,
         )
         return
     }
