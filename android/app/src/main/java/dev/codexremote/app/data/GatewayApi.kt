@@ -482,16 +482,20 @@ class GatewayApi {
             }
         }
 
+    private fun <T> readRemoteFile(serviceId: String, path: String, read: (InputStream) -> T): T =
+        execute(Request.Builder().url(url("api/v1/services/$serviceId/fs/download", mapOf("path" to path)))
+            .authorized().get().build()).use { response ->
+            ensureSuccess(response)
+            response.body.byteStream().use(read)
+        }
+
     suspend fun preview(serviceId: String, path: String): PreviewContent =
-        withContext(Dispatchers.IO) {
-            execute(
-                Request.Builder()
-                    .url(url("api/v1/services/$serviceId/fs/download", mapOf("path" to path)))
-                    .authorized().get().build(),
-            ).use { response ->
-                ensureSuccess(response)
-                response.body.byteStream().use(::readPreview)
-            }
+        withContext(Dispatchers.IO) { readRemoteFile(serviceId, path, ::readPreview) }
+
+    // Called on WebView's resource interception thread, never the UI thread.
+    internal fun projectImage(serviceId: String, path: String): ByteArray =
+        readRemoteFile(serviceId, path) { input ->
+            input.readAtMost(IMAGE_BYTES + 1).also { require(it.size <= IMAGE_BYTES) }
         }
 
     suspend fun upload(

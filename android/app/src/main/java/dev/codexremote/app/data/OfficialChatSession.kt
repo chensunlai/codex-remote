@@ -522,6 +522,14 @@ internal class OfficialChatSession(
         }
     }
 
+    internal fun projectImage(segments: List<String>): ByteArray {
+        val path = segments.fold(workspace) { parent, name ->
+            require(':' !in name)
+            joinRemotePath(parent, name)
+        }
+        return api.projectImage(serviceId, path)
+    }
+
     fun resourceFailed(failure: Throwable) {
         main.post {
             if (!closed && !resourceFailureReported) {

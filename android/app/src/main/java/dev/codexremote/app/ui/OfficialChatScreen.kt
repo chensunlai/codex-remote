@@ -643,7 +643,7 @@ private fun OfficialSurfaceWebView(session: OfficialChatSession, surfaceId: Stri
                         viewModel.officialFrontends.resources.load(session.resourceScope, packageSha256, version, path) {
                             viewModel.gatewayApi.extensionResource(serviceId, version, path, packageSha256, session.toolId)
                         }
-                    }, onFailure = session::resourceFailed)
+                    }, onFailure = session::resourceFailed, loadImage = session::projectImage)
                 }
             }
             val bridgeSource = context.assets.open("bridge.js").bufferedReader().use { it.readText() }

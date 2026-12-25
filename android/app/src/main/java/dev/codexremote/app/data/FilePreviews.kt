@@ -15,7 +15,7 @@ sealed interface PreviewContent {
 }
 
 private const val TEXT_BYTES = 256 * 1024
-private const val IMAGE_BYTES = 20 * 1024 * 1024
+internal const val IMAGE_BYTES = 20 * 1024 * 1024
 
 /** Inspect bytes before decoding; neither the extension nor the HTTP MIME is reliable. */
 internal fun readPreview(input: InputStream): PreviewContent {
@@ -53,7 +53,7 @@ internal fun decodeTextPreview(bytes: ByteArray, limit: Int): PreviewContent {
     return PreviewContent.Text(text, truncated)
 }
 
-private fun InputStream.readAtMost(limit: Int): ByteArray {
+internal fun InputStream.readAtMost(limit: Int): ByteArray {
     val output = ByteArrayOutputStream(minOf(limit, 32 * 1024))
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var remaining = limit
