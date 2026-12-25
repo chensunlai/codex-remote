@@ -11,6 +11,16 @@ import { codexCommand } from "./codex-command.js";
 import { extensionTools, type ExtensionToolId } from "./extension-tools.js";
 import { ExtensionPort } from "./extension-port.js";
 
+/** Antigravity uses SSH markers to select the same file-backed auth store as VS Code Remote SSH. */
+export function antigravityCommandEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return {
+    ...base,
+    SSH_CONNECTION: base.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 22",
+    SSH_CLIENT: base.SSH_CLIENT || "127.0.0.1 0 22",
+    XDG_SESSION_TYPE: base.XDG_SESSION_TYPE || "tty",
+  };
+}
+
 export interface ExtensionViewFrame {
   viewId: string;
   epoch: string;
@@ -412,7 +422,7 @@ export class OfficialExtensionService {
     if (this.closed) throw new Error("官方扩展宿主已关闭");
     const port = this.toolId === "antigravity" ? new ExtensionPort() : undefined;
     const origin = port ? "http://127.0.0.1:" + port.authority.split(":")[1] : "https://v" + viewId.slice(0, 40) + ".codex-remote.invalid";
-    const command = this.toolId === "codex" ? codexCommand(this.executable) : { env: process.env };
+    const command = this.toolId === "codex" ? codexCommand(this.executable) : { env: this.toolId === "antigravity" ? antigravityCommandEnv() : process.env };
     const child = spawn(node, [join(hostDirectory, "runtime.cjs")], {
       cwd: workspace, stdio: ["ignore", "pipe", "pipe", "ipc"], env: command.env,
       detached: process.platform !== "win32", windowsHide: true,
