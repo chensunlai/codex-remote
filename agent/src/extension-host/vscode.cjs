@@ -310,6 +310,7 @@ function createHost(options, send) {
       onDidChangeTextDocument: editor.events.changed.event, onDidOpenTextDocument: editor.events.opened.event,
       onDidCloseTextDocument: editor.events.closed.event, onWillSaveTextDocument: editor.events.willSave.event,
       onDidSaveTextDocument: editor.events.saved.event, onWillRenameFiles: noEvent,
+      onDidCreateFiles: noEvent, onDidDeleteFiles: noEvent, onDidRenameFiles: noEvent,
       onDidChangeNotebookDocument: noEvent, onDidSaveNotebookDocument: noEvent,
       createFileSystemWatcher(pattern, ignoreCreateEvents = false, ignoreChangeEvents = false, ignoreDeleteEvents = false) {
         const created = new EventEmitter(), changed = new EventEmitter(), deleted = new EventEmitter();
